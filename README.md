@@ -17,11 +17,11 @@ Silicon and Intel) and **Linux**. Part of the SWTD AUDIO series.
   `~/.local/opt/swtd-audio` with a menu entry) and starts them with **START**; W1R3D opens in the browser.
 - Shows for each one: **not installed**, **installed** (with the version) or **update** waiting.
 - **INSTALL**, **UPDATE**, **REMOVE**, and **UPDATE ALL** for everything at once.
-- Installs into your own plugin folders, so no admin rights are needed:
+- Installs into the usual plugin folders (on Windows the one every DAW looks into: Windows asks once for the rights):
 
   | | VST3 | AU | LV2 |
   |---|---|---|---|
-  | Windows | `%LOCALAPPDATA%\Programs\Common\VST3` | | |
+  | Windows | `C:\Program Files\Common Files\VST3` | | |
   | Mac | `~/Library/Audio/Plug-Ins/VST3` | `~/Library/Audio/Plug-Ins/Components` | |
   | Linux | `~/.vst3` | | `~/.lv2` |
 
@@ -29,7 +29,7 @@ Silicon and Intel) and **Linux**. Part of the SWTD AUDIO series.
   add the folder in its plugin settings. The standalone apps are not installed: the hub is for the DAW.
 - Sort by **newest**, **most downloaded** or **A - Z**; tabs for all, installed and updates; a search.
 - Finds plugins you installed by hand, too, and reads their version.
-- Tells you when a new P0RT4L is out. Works offline with the list from last time.
+- Updates itself when a new P0RT4L is out. Works offline with the list from last time.
 
 ## Starting it the first time (auf Deutsch)
 

@@ -73,6 +73,7 @@ target_sources(P0RT4L PRIVATE
     src/Main.cpp
     src/MainComponent.cpp
     src/Look.cpp
+    src/SelfUpdate.cpp
     ${P0RT4L_CORE})
 target_include_directories(P0RT4L PRIVATE src)
 target_compile_definitions(P0RT4L PRIVATE ${P0RT4L_DEFS})

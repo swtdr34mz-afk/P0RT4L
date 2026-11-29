@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "SelfUpdate.h"
 #include <BinaryData.h>
 
 namespace p0rt4l
@@ -356,8 +357,13 @@ public:
         g.drawText ("WHERE THE PLUGINS GO", 20, 16, getWidth() - 40, 24, juce::Justification::centredLeft);
         g.setColour (muted);
         g.setFont (look.sans (14.0f));
+       #if JUCE_WINDOWS
+        g.drawFittedText ("The folders every DAW looks into. For Program Files, Windows asks once for the rights. "
+                          "APPS: the SWTD AUDIO programs.",
+       #else
         g.drawFittedText ("Your own folders: no admin rights needed. Most DAWs look there by themselves; "
                           "if yours does not, add the folder in its plugin settings. APPS: the SWTD AUDIO programs.",
+       #endif
                           20, 42, getWidth() - 40, 40, juce::Justification::topLeft, 2, 1.0f);
         for (auto* row : rows)
         {
@@ -625,6 +631,8 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
         if (! fromCache)
             options.data.getChildFile ("hub.json").replaceWithText (json);
         rebuildRows();
+        if (! fromCache)
+            moveOldInstalls();
     }
     else if (! fromCache)
     {
@@ -632,7 +640,9 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
         catalogError = error;
     }
 
-    // the banner: no list / no internet, or a new P0RT4L
+    // the banner: no list / no internet, or a new P0RT4L (while P0RT4L updates itself, its banner stays)
+    if (selfUpdating)
+        return;
     bannerText.clear();
     bannerButton.setVisible (false);
     if (offline)
@@ -643,6 +653,13 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
         bannerButton.setButtonText ("TRY AGAIN");
         bannerButton.onClick = [this] { loadCatalog(); };
         bannerButton.setVisible (true);
+    }
+    else if (catalog.hubVersion.isNotEmpty() && compareVersions (catalog.hubVersion, P0RT4L_VERSION_STRING) > 0
+             && ! fromCache && ! catalog.hubFile.isEmpty() && ! isBusy() && ! selfUpdating && ! options.updated
+             && settings.getValue ("selfUpdateFailed") != catalog.hubVersion)
+    {
+        startSelfUpdate();     // (it shows its own banner)
+        return;
     }
     else if (catalog.hubVersion.isNotEmpty() && compareVersions (catalog.hubVersion, P0RT4L_VERSION_STRING) > 0)
     {
@@ -694,6 +711,45 @@ void MainComponent::rebuildRows()
     rows.swapWith (fresh);
     refreshCounts();
     layoutRows();
+}
+
+// what an older P0RT4L installed into the folders it used then (Windows: the user's own VST3 folder, which not every
+// DAW looks into): moved to today's folders, once, in the background
+void MainComponent::moveOldInstalls()
+{
+    if (movedOld)
+        return;
+    movedOld = true;
+    std::vector<PluginInfo> todo;
+    for (auto* r : rows)
+        if (installer->needsMove (r->info))
+            todo.push_back (r->info);
+    if (todo.empty())
+        return;
+    auto* inst = installer.get();
+    juce::Component::SafePointer<MainComponent> safe (this);
+    jobs.addJob ([safe, inst, todo]
+    {
+        juce::StringArray failed;
+        for (auto& p : todo)
+            if (inst->move (p).failed())
+                failed.add (p.name);
+        juce::MessageManager::callAsync ([safe, failed]
+        {
+            if (safe == nullptr)
+                return;
+            for (auto* r : safe->rows)
+                if (! r->busy)
+                    r->setInstalled (safe->installer->find (r->info));
+            if (! failed.isEmpty())
+                for (auto* r : safe->rows)
+                    if (failed.contains (r->info.name))
+                        r->setError ("Could not move it into " + safe->installer->getPlaces().vst3.getFullPathName()
+                                     + " (where your DAW looks). Press UPDATE or REINSTALL to try again.");
+            safe->refreshCounts();
+            safe->layoutRows();
+        });
+    });
 }
 
 void MainComponent::refreshCounts()
@@ -854,6 +910,63 @@ void MainComponent::setSection (Section s)
     layoutRows();
     viewport.setViewPosition (0, 0);
     repaint();
+}
+
+// a newer P0RT4L: downloaded, put in place of this one and started; this one quits. If that does not work: the
+// banner with GET IT (the download in the browser), and no new try for this version
+void MainComponent::startSelfUpdate()
+{
+    selfUpdating = true;
+    bannerColour = colours::cyan;
+    bannerText = "Updating P0RT4L to " + catalog.hubVersion + " ...";
+    bannerButton.setVisible (false);
+    resized();
+    repaint();
+
+    auto file = catalog.hubFile;
+    auto version = catalog.hubVersion;
+    auto work = options.data.getChildFile ("self-update");
+    auto args = options.args;
+    juce::Component::SafePointer<MainComponent> safe (this);
+    fetches.addJob ([safe, file, version, work, args]
+    {
+        juce::File installed;
+        auto r = updateSelf (file, work, runningApp(), [safe, version] (double p, const juce::String&)
+        {
+            juce::MessageManager::callAsync ([safe, version, p]
+            {
+                if (safe != nullptr && safe->selfUpdating)
+                {
+                    safe->bannerText = "Updating P0RT4L to " + version + " ... "
+                                       + (p >= 0.0 ? juce::String (juce::roundToInt (p * 100.0)) + " %" : juce::String());
+                    safe->repaint (safe->bannerArea);
+                }
+            });
+            return true;
+        }, installed);
+        auto started = r.wasOk() && startUpdated (installed, args);
+        juce::MessageManager::callAsync ([safe, r, started, version, file]
+        {
+            if (safe == nullptr)
+                return;
+            if (started)
+            {
+                juce::JUCEApplicationBase::quit();
+                return;
+            }
+            safe->selfUpdating = false;
+            safe->settings.setValue ("selfUpdateFailed", version);
+            safe->bannerColour = colours::warn;
+            safe->bannerText = "P0RT4L " + version + " is out, but it could not update itself"
+                               + (r.failed() ? " (" + r.getErrorMessage() + ")" : juce::String()) + ". Get it here:";
+            safe->bannerButton.setButtonText ("GET IT");
+            auto link = file.url.isNotEmpty() ? file.url : safe->catalog.hubPage;
+            safe->bannerButton.onClick = [link] { juce::URL (link).launchInDefaultBrowser(); };
+            safe->bannerButton.setVisible (true);
+            safe->resized();
+            safe->repaint();
+        });
+    });
 }
 
 void MainComponent::stopPlugin (const juce::String& id)

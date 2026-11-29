@@ -1,5 +1,11 @@
 #include "Installer.h"
-#if ! JUCE_WINDOWS
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+ #include <shellapi.h>
+#else
  #include <unistd.h>
 #endif
 
@@ -41,13 +47,17 @@ Places Places::defaults (const juce::File& home)
 {
     Places p;
    #if JUCE_WINDOWS
-    auto local = home == juce::File::getSpecialLocation (juce::File::userHomeDirectory)
-                     ? juce::File::getSpecialLocation (juce::File::windowsLocalAppData)
-                     : home.getChildFile ("AppData/Local");
-    p.vst3 = local.getChildFile ("Programs/Common/VST3");
-    p.clap = local.getChildFile ("Programs/Common/CLAP");
-    auto common = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("Common Files");
-    p.alsoLook = { common.getChildFile ("VST3"), common.getChildFile ("CLAP") };
+    // the plugins: where every DAW looks, C:\Program Files\Common Files\VST3 (P0RT4L asks Windows for the rights to
+    // write there, once per install); the user's own VST3 folder only looked at (P0RT4L 1.0 and 1.1 installed there,
+    // an update moves the plugin over). A made-up home (the tests): everything in it.
+    auto realHome = home == juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+    auto local = realHome ? juce::File::getSpecialLocation (juce::File::windowsLocalAppData) : home.getChildFile ("AppData/Local");
+    auto common = realHome ? juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("Common Files")
+                           : home.getChildFile ("Program Files/Common Files");
+    p.vst3 = common.getChildFile ("VST3");
+    p.clap = common.getChildFile ("CLAP");
+    p.alsoLook = { local.getChildFile ("Programs/Common/VST3"), local.getChildFile ("Programs/Common/CLAP") };
+    p.moveFrom = p.alsoLook;
     p.apps = local.getChildFile ("Programs/SWTD AUDIO");
    #elif JUCE_MAC
     auto plugins = home.getChildFile ("Library/Audio/Plug-Ins");
@@ -263,7 +273,7 @@ Installed Installer::find (const PluginInfo& p) const
 }
 
 //======================================================================================================================
-static juce::Result runTool (const juce::StringArray& args, int timeoutMs = 180000)
+juce::Result runTool (const juce::StringArray& args, int timeoutMs)
 {
     juce::ChildProcess cp;
     if (! cp.start (args, juce::ChildProcess::wantStdErr | juce::ChildProcess::wantStdOut))
@@ -279,7 +289,7 @@ static juce::Result runTool (const juce::StringArray& args, int timeoutMs = 1800
     return juce::Result::ok();
 }
 
-static juce::Result download (const juce::String& url, const juce::File& to, const Progress& progress)
+juce::Result download (const juce::String& url, const juce::File& to, const Progress& progress)
 {
     if (juce::File::isAbsolutePath (url) || url.startsWith ("file:"))
     {
@@ -324,7 +334,7 @@ static juce::Result download (const juce::String& url, const juce::File& to, con
     return juce::Result::ok();
 }
 
-static juce::Result extract (const juce::File& archive, const juce::File& into)
+juce::Result extract (const juce::File& archive, const juce::File& into)
 {
     into.createDirectory();
     auto name = archive.getFileName().toLowerCase();
@@ -367,7 +377,7 @@ static void findBundles (const juce::File& dir, const juce::Array<Kind>& kinds, 
     }
 }
 
-static bool moveOrCopy (const juce::File& from, const juce::File& to)
+bool moveOrCopy (const juce::File& from, const juce::File& to)
 {
     if (from.moveFileTo (to))
         return true;
@@ -379,7 +389,7 @@ static bool moveOrCopy (const juce::File& from, const juce::File& to)
     return false;
 }
 
-static bool canWriteIn (const juce::File& dir)
+bool canWriteIn (const juce::File& dir)
 {
     if (! dir.isDirectory())
         return false;
@@ -388,6 +398,122 @@ static bool canWriteIn (const juce::File& dir)
         return false;
     probe.deleteFile();
     return true;
+}
+
+#if JUCE_WINDOWS
+// Windows: what P0RT4L may not do itself (write into C:\Program Files) it asks Windows to do with admin rights -
+// P0RT4L starts itself once more "as administrator" (the Windows question) with --elevated-copy / --elevated-delete
+bool runElevated (const juce::StringArray& args)
+{
+    auto exe = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName();
+    juce::String params;
+    for (auto& a : args)
+        params << a.quoted() << " ";
+    SHELLEXECUTEINFOW sei {};
+    sei.cbSize = sizeof (sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.lpVerb = L"runas";
+    sei.lpFile = exe.toWideCharPointer();
+    sei.lpParameters = params.toWideCharPointer();
+    sei.nShow = SW_HIDE;
+    if (! ShellExecuteExW (&sei) || sei.hProcess == nullptr)
+        return false;     // (the question was answered with No)
+    WaitForSingleObject (sei.hProcess, 300000);
+    DWORD code = 1;
+    GetExitCodeProcess (sei.hProcess, &code);
+    CloseHandle (sei.hProcess);
+    return code == 0;
+}
+#endif
+
+#if JUCE_WINDOWS
+// asks Windows once to make the folder writable for this user (P0RT4L started "as administrator" with --elevated-grant)
+static bool grantFolder (const juce::File& dir)
+{
+    static juce::StringArray asked;      // (once a run per folder: a No is not asked again and again)
+    if (asked.contains (dir.getFullPathName()))
+        return false;
+    asked.add (dir.getFullPathName());
+    auto user = juce::SystemStats::getEnvironmentVariable ("USERDOMAIN", {});
+    user = (user.isNotEmpty() ? user + "\\" : juce::String()) + juce::SystemStats::getLogonName();
+    return runElevated ({ "--elevated-grant", dir.getFullPathName(), user }) && canWriteIn (dir);
+}
+#endif
+
+#if JUCE_WINDOWS
+static const char* deniedHint()
+{
+    return " Windows did not give P0RT4L the rights to write there (the question answered with No?). Try again, or choose"
+           " another folder under FOLDERS.";
+}
+#endif
+
+// puts a bundle in place of target - in a folder P0RT4L may not write into on Windows: with admin rights
+static juce::Result placeBundle (const juce::File& bundle, const juce::File& target)
+{
+    auto dest = target.getParentDirectory();
+    dest.createDirectory();
+    if (canWriteIn (dest))
+    {
+        if (target.exists() && ! target.deleteRecursively())
+            return juce::Result::fail ("The old " + target.getFileName() + " could not be replaced. Is a DAW open that uses it? Close it and try again.");
+        if (! moveOrCopy (bundle, target))
+            return juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName() + ".");
+        return juce::Result::ok();
+    }
+   #if JUCE_WINDOWS
+    if (grantFolder (dest))
+        return placeBundle (bundle, target);
+    if (runElevated ({ "--elevated-copy", bundle.getFullPathName(), target.getFullPathName() }) && target.exists())
+        return juce::Result::ok();
+    return juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName() + "." + deniedHint());
+   #else
+    return juce::Result::fail ("P0RT4L may not write into " + dest.getFullPathName() + ". Choose another folder under FOLDERS.");
+   #endif
+}
+
+static bool deleteBundle (const juce::File& f)
+{
+    if (! f.exists() || f.deleteRecursively())
+        return true;
+   #if JUCE_WINDOWS
+    if (! canWriteIn (f.getParentDirectory()))
+    {
+        if (grantFolder (f.getParentDirectory()))
+            return f.deleteRecursively();
+        return runElevated ({ "--elevated-delete", f.getFullPathName() }) && ! f.exists();
+    }
+   #endif
+    return false;
+}
+
+juce::Result elevatedCommand (const juce::StringArray& args)
+{
+    auto i = args.indexOf ("--elevated-copy");
+    if (i >= 0)
+    {
+        juce::File from (args[i + 1]), to (args[i + 2]);
+        if (to.exists() && ! to.deleteRecursively())
+            return juce::Result::fail ("in use");
+        to.getParentDirectory().createDirectory();
+        return (from.isDirectory() ? from.copyDirectoryTo (to) : from.copyFileTo (to)) ? juce::Result::ok() : juce::Result::fail ("copy");
+    }
+    i = args.indexOf ("--elevated-grant");
+    if (i >= 0)
+    {
+        // the folder made writable for this user, for good (its contents too): one question, then never again
+        juce::File dir (args[i + 1]);
+        dir.createDirectory();
+        juce::ChildProcess cp;
+        if (! cp.start (juce::StringArray { "icacls", dir.getFullPathName(), "/grant", args[i + 2] + ":(OI)(CI)M", "/T", "/Q" }))
+            return juce::Result::fail ("icacls");
+        cp.waitForProcessToFinish (120000);
+        return cp.getExitCode() == 0 ? juce::Result::ok() : juce::Result::fail ("icacls " + juce::String (cp.getExitCode()));
+    }
+    i = args.indexOf ("--elevated-delete");
+    if (i >= 0)
+        return juce::File (args[i + 1]).deleteRecursively() ? juce::Result::ok() : juce::Result::fail ("delete");
+    return juce::Result::fail ("unknown");
 }
 
 // a tool's program in what came out of the archive: Windows its .exe, Linux an executable file (the one named like the
@@ -421,6 +547,83 @@ static juce::String inUseHint()
     return " Is a DAW open that uses it? Close it and try again.";
 }
 
+bool Installer::makeWritable (const juce::File& dir) const
+{
+    if (dir.createDirectory() && canWriteIn (dir))
+        return true;
+   #if JUCE_WINDOWS
+    return grantFolder (dir);
+   #else
+    return false;
+   #endif
+}
+
+// the kind of a bundle in a folder of moveFrom, and so the folder it belongs into now
+static juce::File newHomeOf (const Places& pl, const juce::File& f)
+{
+    if (! pl.moveFrom.contains (f.getParentDirectory()))
+        return {};
+    for (auto k : pl.pluginKinds())
+        if (f.getFileName().endsWithIgnoreCase (extensionOf (k)) && pl.folderFor (k) != f.getParentDirectory())
+            return pl.folderFor (k);
+    return {};
+}
+
+bool Installer::needsMove (const PluginInfo& p) const
+{
+    const juce::ScopedLock sl (lock);
+    auto entry = loadManifest().getProperty (p.id, {});
+    if (auto* paths = entry.getProperty ("paths", {}).getArray())
+        for (auto& path : *paths)
+            if (juce::File (path.toString()).exists() && newHomeOf (places, juce::File (path.toString())) != juce::File())
+                return true;
+    return false;
+}
+
+juce::Result Installer::move (const PluginInfo& p)
+{
+    Places pl;
+    juce::var m;
+    {
+        const juce::ScopedLock sl (lock);
+        pl = places;
+        m = loadManifest();
+    }
+    auto entry = m.getProperty (p.id, {});
+    auto* paths = entry.getProperty ("paths", {}).getArray();
+    if (paths == nullptr)
+        return juce::Result::ok();
+    juce::Array<juce::var> now;
+    juce::Result result = juce::Result::ok();
+    for (auto& path : *paths)
+    {
+        juce::File f (path.toString());
+        auto dest = f.exists() ? newHomeOf (pl, f) : juce::File();
+        if (dest == juce::File() || result.failed())
+        {
+            now.add (path);
+            continue;
+        }
+        auto target = dest.getChildFile (f.getFileName());
+        result = placeBundle (f, target);
+        if (result.wasOk())
+        {
+            f.deleteRecursively();     // (a copy across drives leaves the old one)
+            now.add (target.getFullPathName());
+        }
+        else
+            now.add (path);
+    }
+    {
+        const juce::ScopedLock sl (lock);
+        auto fresh = loadManifest();
+        if (auto* o = fresh.getProperty (p.id, {}).getDynamicObject())
+            o->setProperty ("paths", now);
+        saveManifest (fresh);
+    }
+    return result;
+}
+
 juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
 {
     auto file = p.fileFor (thisSystem());
@@ -442,6 +645,9 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
         for (auto k : pl.kinds())
             if (f.getParentDirectory() == pl.folderFor (k))
                 inMine = true;
+       #if JUCE_WINDOWS
+        inMine = true;     // (P0RT4L asks Windows for the rights)
+       #endif
         if (! inMine && ! canWriteIn (f.getParentDirectory()))
             return juce::Result::fail (p.name + " is also installed in " + f.getParentDirectory().getFullPathName()
                                        + ", where P0RT4L may not change anything. Delete it there once, then try again.");
@@ -480,14 +686,10 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     bool newAu = false;
     for (auto& [kind, bundle] : bundles)
     {
-        auto dest = pl.folderFor (kind);
-        if (! dest.createDirectory() || ! canWriteIn (dest))
-            return juce::Result::fail ("P0RT4L may not write into " + dest.getFullPathName() + ". Choose another folder under FOLDERS.");
-        auto target = dest.getChildFile (bundle.getFileName());
-        if (target.exists() && ! target.deleteRecursively())
-            return juce::Result::fail ("The old " + target.getFileName() + " could not be replaced." + inUseHint());
-        if (! moveOrCopy (bundle, target))
-            return juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName() + ".");
+        auto target = pl.folderFor (kind).getChildFile (bundle.getFileName());
+        auto placed = placeBundle (bundle, target);
+        if (placed.failed())
+            return placed;
        #if JUCE_MAC
         runTool ({ "/usr/bin/xattr", "-dr", "com.apple.quarantine", target.getFullPathName() });
         newAu = newAu || kind == Kind::au;
@@ -555,7 +757,7 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     // what was there before and is not part of the new one (a bundle that got a new name): out
     for (auto& old : before.paths)
         if (! installed.contains (old))
-            juce::File (old).deleteRecursively();
+            deleteBundle (juce::File (old));
 
     {
         const juce::ScopedLock sl (lock);
@@ -584,7 +786,7 @@ juce::Result Installer::remove (const PluginInfo& p)
     for (auto& path : found.paths)
     {
         juce::File f (path);
-        if (f.exists() && ! f.deleteRecursively())
+        if (! deleteBundle (f))
             stuck.add (f.getFullPathName());
     }
     {

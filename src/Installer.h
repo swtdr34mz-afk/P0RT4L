@@ -1,7 +1,7 @@
 // Installing, finding and removing the plugins.
 //
-// Everything goes into the user's own plugin folders, so no admin rights are needed:
-//   Windows  VST3  %LOCALAPPDATA%\Programs\Common\VST3
+// The plugins go into the usual plugin folders:
+//   Windows  VST3  C:\Program Files\Common Files\VST3  (where every DAW looks; Windows asks once for the rights)
 //   Mac      VST3  ~/Library/Audio/Plug-Ins/VST3      AU  ~/Library/Audio/Plug-Ins/Components
 //   Linux    VST3  ~/.vst3                            LV2 ~/.lv2
 // (CLAP, if a plugin ever has one: the CLAP folder of the system.) The standalone apps are left out: the hub is for
@@ -22,7 +22,9 @@ struct Places
     juce::File apps;                    // the tools' programs: Windows %LOCALAPPDATA%\Programs\SWTD AUDIO, Mac ~/Applications,
                                         // Linux ~/.local/opt/swtd-audio (with a menu entry in ~/.local/share/applications)
     juce::File menuEntries;             // (Linux) where the .desktop files go
-    juce::Array<juce::File> alsoLook;   // the system-wide folders: only looked at, to find copies put there by hand
+    juce::Array<juce::File> alsoLook;   // other folders: only looked at, to find copies put there by hand
+    juce::Array<juce::File> moveFrom;   // where an older P0RT4L put the plugins (Windows: the user's own VST3 folder):
+                                        // what it installed there is moved to the folder used now
 
     // this computer's folders; home is the user's home folder (a made-up one in the tests)
     static Places defaults (const juce::File& home);
@@ -57,6 +59,13 @@ public:
 
     juce::File getManifestFile() const { return data.getChildFile ("installed.json"); }
 
+    // installed by an older P0RT4L into a folder of moveFrom: moved to today's folder
+    bool needsMove (const PluginInfo&) const;
+    juce::Result move (const PluginInfo&);
+
+    // the folder exists and P0RT4L may write into it - on Windows after asking once for the right to (a system folder)
+    bool makeWritable (const juce::File& dir) const;
+
 private:
     juce::var loadManifest() const;
     void saveManifest (const juce::var&) const;
@@ -66,6 +75,16 @@ private:
     Places places;
     juce::CriticalSection lock;
 };
+
+// the pieces the installer and the self-update share
+juce::Result runTool (const juce::StringArray& args, int timeoutMs = 180000);
+juce::Result download (const juce::String& url, const juce::File& to, const Progress& progress);
+juce::Result extract (const juce::File& archive, const juce::File& into);
+bool moveOrCopy (const juce::File& from, const juce::File& to);
+bool canWriteIn (const juce::File& dir);
+
+// (Windows) the copy or delete P0RT4L does with admin rights, when started with --elevated-copy FROM TO / --elevated-delete PATH
+juce::Result elevatedCommand (const juce::StringArray& args);
 
 // for the tests and the UI
 juce::String normalise (const juce::String& name);

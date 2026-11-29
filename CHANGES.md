@@ -4,6 +4,11 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.2.0
+- **Updates itself:** when a new P0RT4L is out, it downloads it, puts it in place of the old one and starts again by itself. No more downloading and unpacking by hand (from this version on).
+- **Windows: the plugins now go into `C:\Program Files\Common Files\VST3`**, the folder every DAW looks into. Windows asks once for the rights (the usual "allow this app to make changes" question); after that, P0RT4L installs there without asking.
+- Plugins that P0RT4L 1.0 or 1.1 put into the old folder (`%LOCALAPPDATA%\Programs\Common\VST3`) are moved over by themselves at the first start.
+
 ## 1.1.0
 - **SWTD AUDIO**: next to PLUGINS at the top, all the SWTD AUDIO tools: BR41NROD, V0LN4, SL1D3, SYNC0P, R3W1ND, T0X1C and W1R3D. New tools on the SWTD AUDIO page show up here by themselves.
 - The tools' programs are installed too (Windows `%LOCALAPPDATA%\Programs\SWTD AUDIO`, Mac `~/Applications`, Linux `~/.local/opt/swtd-audio` with an entry in the applications menu), and START opens them right from P0RT4L. Tools that are also plugins (V0LN4, T0X1C) get both.
