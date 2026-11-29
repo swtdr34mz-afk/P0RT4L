@@ -1,0 +1,978 @@
+#include "MainComponent.h"
+#include <BinaryData.h>
+
+namespace p0rt4l
+{
+static juce::String systemName()
+{
+    auto s = thisSystem();
+    return s == "windows" ? "Windows" : s == "mac" ? "Mac" : "Linux";
+}
+
+static juce::String tilde (const juce::File& f, const juce::File& home)
+{
+    auto p = f.getFullPathName();
+    if (f.isAChildOf (home))
+        return "~" + juce::File::getSeparatorString() + f.getRelativePathFrom (home);
+    return p;
+}
+
+//======================================================================================================================
+// one plugin in the list
+class PluginRow : public juce::Component
+{
+public:
+    PluginRow (MainComponent& o, const PluginInfo& p) : owner (o), info (p)
+    {
+        for (auto* b : { &mainButton, &removeButton, &detailsButton })
+            addAndMakeVisible (b);
+        styleButton (mainButton, "solid");
+        styleButton (removeButton, "danger");
+        styleButton (detailsButton, "ghost");
+        mainButton.onClick = [this]
+        {
+            if (busy)
+                owner.stopPlugin (info.id);
+            else
+                owner.installPlugin (info.id);
+        };
+        removeButton.onClick = [this] { owner.removePlugin (info.id); };
+        detailsButton.onClick = [this] { juce::URL (info.page).launchInDefaultBrowser(); };
+        detailsButton.setTooltip (info.page);
+    }
+
+    enum class Status { none, notAvailable, notInstalled, upToDate, update, unknownVersion };
+
+    Status status() const
+    {
+        if (! installed.any())
+            return info.fileFor (thisSystem()).isEmpty() ? Status::notAvailable : Status::notInstalled;
+        if (installed.version.isEmpty() || info.version.isEmpty())
+            return Status::unknownVersion;
+        return compareVersions (info.version, installed.version) > 0 ? Status::update : Status::upToDate;
+    }
+    bool hasUpdate() const { return status() == Status::update || (status() == Status::unknownVersion && canInstall()); }
+    bool canInstall() const { return ! info.fileFor (thisSystem()).isEmpty(); }
+
+    void setInstalled (const Installed& i)
+    {
+        installed = i;
+        updateButtons();
+        repaint();
+    }
+
+    void setBusy (bool b, const juce::String& w = {})
+    {
+        busy = b;
+        what = w;
+        progress = b ? 0.0 : 1.0;
+        if (b)
+            error.clear();
+        updateButtons();
+        repaint();
+    }
+
+    void setProgress (double p, const juce::String& w)
+    {
+        progress = p;
+        what = w;
+        repaint();
+    }
+
+    void setError (const juce::String& e)
+    {
+        error = e;
+        repaint();
+    }
+
+    bool matches (const juce::String& q) const
+    {
+        if (q.isEmpty())
+            return true;
+        for (auto& word : juce::StringArray::fromTokens (q, " ", {}))
+            if (word.isNotEmpty() && ! (info.name.containsIgnoreCase (word) || info.description.containsIgnoreCase (word)
+                                         || info.id.containsIgnoreCase (word) || info.tags.contains (word, true)))
+                return false;
+        return true;
+    }
+
+    void updateButtons()
+    {
+        auto s = status();
+        removeButton.setVisible (installed.any() && ! busy);
+        mainButton.setEnabled (busy || canInstall());
+        styleButton (mainButton, busy || s == Status::notAvailable ? "ghost" : "solid");
+        if (busy)
+            mainButton.setButtonText ("STOP");
+        else if (s == Status::notAvailable)
+            mainButton.setButtonText ("NOT FOR " + systemName().toUpperCase() + " YET");
+        else if (s == Status::notInstalled)
+            mainButton.setButtonText ("INSTALL");
+        else if (s == Status::update || s == Status::unknownVersion)
+            mainButton.setButtonText ("UPDATE");
+        else
+            mainButton.setButtonText ("REINSTALL");
+        if (s == Status::upToDate && ! busy)
+            styleButton (mainButton, "ghost");
+        resized();
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace colours;
+        auto& look = Look::get();
+        auto r = getLocalBounds();
+
+        g.setColour (panel);
+        g.fillRect (r);
+        g.setColour (status() == Status::update ? warn.withAlpha (0.45f) : line);
+        g.drawRect (r, 1);
+
+        // the panel picture
+        auto shot = shotArea;
+        g.setColour (juce::Colour (0xff020405));
+        g.fillRect (shot);
+        auto img = owner.imageFor (info.image);
+        if (img.isValid())
+        {
+            juce::Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (shot);
+            g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+            g.drawImage (img, shot.toFloat(), juce::RectanglePlacement::centred);
+        }
+        else
+        {
+            g.setColour (cyan.withAlpha (0.35f));
+            g.setFont (look.mono (18.0f, 2));
+            g.drawFittedText (info.name, shot.reduced (10), juce::Justification::centred, 2);
+        }
+        g.setColour (line);
+        g.drawRect (shot, 1);
+
+        // name, newest version
+        auto t = textArea;
+        auto top = t.removeFromTop (28);
+        g.setFont (look.mono (21.0f, 2).withExtraKerningFactor (0.04f));
+        g.setColour (text);
+        juce::GlyphArrangement ga;
+        ga.addFittedText (g.getCurrentFont(), info.name, (float) top.getX(), (float) top.getY(), (float) top.getWidth() - 90.0f,
+                          (float) top.getHeight(), juce::Justification::centredLeft, 1, 0.7f);
+        ga.draw (g);
+        top.setLeft ((int) std::ceil (ga.getBoundingBox (0, -1, false).getRight()));
+        if (info.version.isNotEmpty())
+        {
+            top.removeFromLeft (12);
+            auto f = look.mono (12.5f);
+            auto label = "v" + info.version;
+            auto chipW = (int) juce::GlyphArrangement::getStringWidth (f, label) + 16;
+            auto chip = top.removeFromLeft (chipW).withSizeKeepingCentre (chipW, 21);
+            g.setColour (cyanDim);
+            g.drawRect (chip, 1);
+            g.setColour (cyan);
+            g.setFont (f);
+            g.drawText (label, chip, juce::Justification::centred);
+        }
+
+        // status
+        t.removeFromTop (3);
+        auto st = t.removeFromTop (20);
+        juce::String s;
+        juce::Colour c = muted;
+        switch (status())
+        {
+            case Status::notAvailable:   s = "NO " + systemName().toUpperCase() + " VERSION YET"; break;
+            case Status::notInstalled:   s = "NOT INSTALLED"; break;
+            case Status::upToDate:       s = "INSTALLED  v" + installed.version; c = good; break;
+            case Status::update:         s = "UPDATE  v" + installed.version + "  >  v" + info.version; c = warn; break;
+            case Status::unknownVersion: s = "INSTALLED  (version unknown)"; c = good; break;
+            case Status::none: break;
+        }
+        g.setColour (c);
+        auto dot = st.removeFromLeft (14).toFloat().withSizeKeepingCentre (8.0f, 8.0f);
+        if (installed.any())
+            g.fillEllipse (dot);
+        else
+            g.drawEllipse (dot, 1.2f);
+        g.setFont (look.mono (13.0f, 1).withExtraKerningFactor (0.06f));
+        g.drawText (s, st, juce::Justification::centredLeft);
+
+        // the text from the website
+        t.removeFromTop (6);
+        auto bottom = t.removeFromBottom (22);
+        g.setColour (text.withAlpha (0.86f));
+        g.setFont (look.sans (15.0f));
+        auto lines = juce::jmax (1, t.getHeight() / 19);
+        g.drawFittedText (info.description, t, juce::Justification::topLeft, lines, 1.0f);
+
+        // working: the bar; an error: the message; otherwise the tags
+        if (busy)
+        {
+            auto bar = bottom.removeFromBottom (4);
+            g.setColour (line);
+            g.fillRect (bar);
+            g.setColour (cyan);
+            if (progress >= 0.0)
+                g.fillRect (bar.withWidth ((int) (bar.getWidth() * juce::jlimit (0.0, 1.0, progress))));
+            else   // not known how big: a block that runs along
+            {
+                auto phase = (juce::Time::getMillisecondCounter() % 1400) / 1400.0;
+                g.fillRect (bar.withWidth (bar.getWidth() / 4).withX (bar.getX() + (int) (phase * bar.getWidth() * 0.75)));
+            }
+            g.setFont (look.mono (12.0f));
+            g.drawText (what, bottom, juce::Justification::centredLeft);
+        }
+        else if (error.isNotEmpty())
+        {
+            g.setColour (bad);
+            g.setFont (look.sans (14.0f, 1));
+            g.drawFittedText (error, bottom.withTop (bottom.getY() - 20), juce::Justification::bottomLeft, 2, 1.0f);
+        }
+        else
+        {
+            auto f = look.mono (11.0f);
+            g.setFont (f);
+            auto x = bottom.getX();
+            for (auto& tagText : info.tags)
+            {
+                auto w = (int) juce::GlyphArrangement::getStringWidth (f, tagText) + 14;
+                if (x + w > bottom.getRight())
+                    break;
+                juce::Rectangle<int> chip (x, bottom.getY() + 2, w, 19);
+                g.setColour (juce::Colour (0xff1d4246));
+                g.drawRect (chip, 1);
+                g.setColour (tag);
+                g.drawText (tagText, chip, juce::Justification::centred);
+                x += w + 6;
+            }
+        }
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (14);
+        auto buttons = r.removeFromRight (juce::jlimit (150, 200, getWidth() / 6));
+        r.removeFromRight (16);
+        auto shotW = juce::jlimit (160, 300, getWidth() / 4);
+        shotArea = r.removeFromLeft (shotW).withSizeKeepingCentre (shotW, juce::jmin (r.getHeight(), shotW * 9 / 16));
+        shotArea.setY (r.getY());
+        r.removeFromLeft (18);
+        textArea = r;
+
+        buttons = buttons.withHeight (juce::jmin (buttons.getHeight(), 3 * 40));
+        mainButton.setBounds (buttons.removeFromTop (36));
+        buttons.removeFromTop (8);
+        if (removeButton.isVisible())
+        {
+            removeButton.setBounds (buttons.removeFromTop (32));
+            buttons.removeFromTop (8);
+        }
+        detailsButton.setBounds (buttons.removeFromTop (32));
+    }
+
+    MainComponent& owner;
+    PluginInfo info;
+    Installed installed;
+    bool busy = false;
+    double progress = 0.0;
+    juce::String what, error;
+    std::shared_ptr<std::atomic<bool>> stopFlag = std::make_shared<std::atomic<bool>> (false);
+
+private:
+    juce::TextButton mainButton, removeButton { "REMOVE" }, detailsButton { "DETAILS" };
+    juce::Rectangle<int> shotArea, textArea;
+};
+
+//======================================================================================================================
+// FOLDERS: where each format goes (the user's folders unless chosen otherwise)
+class FoldersPanel : public juce::Component
+{
+public:
+    FoldersPanel (juce::PropertiesFile& s, const Places& defaults, const juce::File& h, std::function<void()> changed)
+        : settings (s), def (defaults), home (h), onChange (std::move (changed))
+    {
+        for (auto k : def.kinds())
+        {
+            auto* row = rows.add (new Row());
+            row->kind = k;
+            styleButton (row->change, "ghost");
+            styleButton (row->reset, "ghost");
+            row->change.onClick = [this, row] { choose (*row); };
+            row->reset.onClick = [this, row]
+            {
+                settings.removeValue ("folder." + kindName (row->kind));
+                settings.saveIfNeeded();
+                onChange();
+                repaint();
+            };
+            addAndMakeVisible (row->change);
+            addAndMakeVisible (row->reset);
+        }
+        addAndMakeVisible (done);
+        styleButton (done, "solid");
+        done.onClick = [this]
+        {
+            if (auto* dw = findParentComponentOfClass<juce::DialogWindow>())
+                dw->exitModalState (0);
+        };
+        setSize (640, 130 + rows.size() * 64);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace colours;
+        auto& look = Look::get();
+        g.fillAll (panel);
+        g.setColour (cyan);
+        g.setFont (look.mono (16.0f, 2).withExtraKerningFactor (0.1f));
+        g.drawText ("WHERE THE PLUGINS GO", 20, 16, getWidth() - 40, 24, juce::Justification::centredLeft);
+        g.setColour (muted);
+        g.setFont (look.sans (14.0f));
+        g.drawFittedText ("Your own plugin folders: no admin rights needed. Most DAWs look there by themselves; "
+                          "if yours does not, add the folder in its plugin settings.",
+                          20, 42, getWidth() - 40, 40, juce::Justification::topLeft, 2, 1.0f);
+        for (auto* row : rows)
+        {
+            auto y = row->change.getY();
+            g.setColour (text);
+            g.setFont (look.mono (14.0f, 2));
+            g.drawText (kindName (row->kind), 20, y, 60, 30, juce::Justification::centredLeft);
+            auto folder = current (row->kind);
+            g.setColour (folder == def.folderFor (row->kind) ? tag : warn);
+            g.setFont (look.mono (12.5f));
+            g.drawFittedText (tilde (folder, home), 84, y, row->change.getX() - 96, 30, juce::Justification::centredLeft, 2, 0.8f);
+        }
+    }
+
+    void resized() override
+    {
+        int y = 96;
+        for (auto* row : rows)
+        {
+            row->reset.setBounds (getWidth() - 20 - 96, y, 96, 30);
+            row->change.setBounds (getWidth() - 20 - 96 - 8 - 96, y, 96, 30);
+            y += 64;
+        }
+        done.setBounds (getWidth() - 20 - 110, getHeight() - 52, 110, 34);
+    }
+
+    juce::File current (Kind k) const
+    {
+        auto v = settings.getValue ("folder." + kindName (k));
+        return v.isNotEmpty() ? juce::File (v) : def.folderFor (k);
+    }
+
+private:
+    struct Row
+    {
+        Kind kind = Kind::vst3;
+        juce::TextButton change { "CHANGE" }, reset { "DEFAULT" };
+    };
+
+    void choose (Row& row)
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Folder for " + kindName (row.kind) + " plugins", current (row.kind));
+        auto kind = row.kind;
+        juce::Component::SafePointer<FoldersPanel> safe (this);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                              [safe, kind] (const juce::FileChooser& fc)
+                              {
+                                  if (safe == nullptr || fc.getResult() == juce::File())
+                                      return;
+                                  safe->settings.setValue ("folder." + kindName (kind), fc.getResult().getFullPathName());
+                                  safe->settings.saveIfNeeded();
+                                  safe->onChange();
+                                  safe->repaint();
+                              });
+    }
+
+    juce::PropertiesFile& settings;
+    Places def;
+    juce::File home;
+    std::function<void()> onChange;
+    juce::OwnedArray<Row> rows;
+    juce::TextButton done { "DONE" };
+    std::unique_ptr<juce::FileChooser> chooser;
+};
+
+//======================================================================================================================
+MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : options (o), settings (s)
+{
+    logo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
+    installer = std::make_unique<Installer> (options.data, folders());
+
+    for (auto* b : { &refreshButton, &updateAllButton, &tabAll, &tabInstalled, &tabUpdates, &bannerButton, &foldersButton, &openButton })
+        addAndMakeVisible (b);
+    styleButton (refreshButton, "ghost");
+    styleButton (updateAllButton, "solid");
+    styleButton (bannerButton, "solid");
+    styleButton (foldersButton, "ghost");
+    styleButton (openButton, "ghost");
+    for (auto* t : { &tabAll, &tabInstalled, &tabUpdates })
+    {
+        styleButton (*t, "tab");
+        t->setClickingTogglesState (false);
+    }
+    bannerButton.setVisible (false);
+
+    auto setTab = [this] (Tab t)
+    {
+        tab = t;
+        tabAll.setToggleState (t == Tab::all, juce::dontSendNotification);
+        tabInstalled.setToggleState (t == Tab::installed, juce::dontSendNotification);
+        tabUpdates.setToggleState (t == Tab::updates, juce::dontSendNotification);
+        layoutRows();
+    };
+    tabAll.onClick = [setTab] { setTab (Tab::all); };
+    tabInstalled.onClick = [setTab] { setTab (Tab::installed); };
+    tabUpdates.onClick = [setTab] { setTab (Tab::updates); };
+    auto startTab = options.shotTab == "installed" ? Tab::installed : options.shotTab == "updates" ? Tab::updates : Tab::all;
+    setTab (startTab);
+
+    refreshButton.onClick = [this] { loadCatalog(); };
+    refreshButton.setTooltip ("Load the list of plugins again");
+    updateAllButton.onClick = [this] { updateAll(); };
+    foldersButton.onClick = [this] { showFolders(); };
+    openButton.onClick = [this]
+    {
+        auto f = installer->getPlaces().vst3;
+        f.createDirectory();
+        f.startAsProcess();
+    };
+    openButton.setTooltip ("Open the VST3 folder");
+
+    search.setTextToShowWhenEmpty ("Search", colours::muted);
+    search.setFont (Look::get().sans (15.0f));
+    search.setIndents (10, 7);
+    search.onTextChange = [this] { layoutRows(); };
+    search.onEscapeKey = [this] { search.clear(); layoutRows(); };
+    addAndMakeVisible (search);
+
+    viewport.setViewedComponent (&listHolder, false);
+    viewport.setScrollBarsShown (true, false);
+    viewport.setSingleStepSizes (0, 40);
+    addAndMakeVisible (viewport);
+
+    // the list from last time first (so it is there at once, also offline), then the new one
+    auto cached = options.data.getChildFile ("hub.json");
+    if (cached.existsAsFile())
+        catalogArrived (cached.loadFileAsString(), {}, true);
+    loadCatalog();
+
+    startTimerHz (20);
+}
+
+MainComponent::~MainComponent()
+{
+    stopTimer();
+    for (auto* r : rows)
+        r->stopFlag->store (true);
+    jobs.removeAllJobs (true, 20000);
+    fetches.removeAllJobs (true, 5000);
+}
+
+bool MainComponent::isBusy() const
+{
+    for (auto* r : rows)
+        if (r->busy)
+            return true;
+    return false;
+}
+
+Places MainComponent::folders() const
+{
+    auto p = Places::defaults (options.home);
+    for (auto k : { Kind::vst3, Kind::au, Kind::lv2, Kind::clap })
+    {
+        auto v = settings.getValue ("folder." + kindName (k));
+        if (v.isEmpty() || p.folderFor (k) == juce::File())
+            continue;
+        switch (k)
+        {
+            case Kind::vst3: p.vst3 = juce::File (v); break;
+            case Kind::au:   p.au = juce::File (v); break;
+            case Kind::lv2:  p.lv2 = juce::File (v); break;
+            case Kind::clap: p.clap = juce::File (v); break;
+        }
+    }
+    return p;
+}
+
+void MainComponent::applyFolders()
+{
+    installer->setPlaces (folders());
+    for (auto* r : rows)
+        if (! r->busy)
+            r->setInstalled (installer->find (r->info));
+    refreshCounts();
+    layoutRows();
+    repaint();
+}
+
+void MainComponent::showFolders()
+{
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (new FoldersPanel (settings, Places::defaults (options.home), options.home, [this] { applyFolders(); }));
+    o.dialogTitle = "FOLDERS";
+    o.dialogBackgroundColour = colours::panel;
+    o.escapeKeyTriggersCloseButton = true;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.componentToCentreAround = this;
+    o.launchAsync();
+}
+
+//======================================================================================================================
+void MainComponent::loadCatalog()
+{
+    loading = true;
+    refreshButton.setEnabled (false);
+    repaint();
+    juce::Component::SafePointer<MainComponent> safe (this);
+    auto url = options.catalogUrl;
+    fetches.addJob ([safe, url]
+    {
+        juce::MemoryBlock mb;
+        juce::String error;
+        auto ok = fetch (url, mb, error);
+        auto json = ok ? mb.toString() : juce::String();
+        juce::MessageManager::callAsync ([safe, json, error]
+        {
+            if (safe != nullptr)
+                safe->catalogArrived (json, error, false);
+        });
+    });
+}
+
+void MainComponent::catalogArrived (const juce::String& json, const juce::String& fetchError, bool fromCache)
+{
+    if (! fromCache)
+    {
+        loading = false;
+        refreshButton.setEnabled (true);
+    }
+
+    Catalog fresh;
+    juce::String error = fetchError;
+    if (error.isEmpty() && fresh.parse (json, error))
+    {
+        catalog = fresh;
+        catalogError.clear();
+        offline = false;
+        if (! fromCache)
+            options.data.getChildFile ("hub.json").replaceWithText (json);
+        rebuildRows();
+    }
+    else if (! fromCache)
+    {
+        offline = true;
+        catalogError = error;
+    }
+
+    // the banner: no list / no internet, or a new P0RT4L
+    bannerText.clear();
+    bannerButton.setVisible (false);
+    if (offline)
+    {
+        bannerColour = colours::bad;
+        bannerText = (catalog.plugins.empty() ? "The plugin list could not be loaded: " : "Offline: showing the list from last time. ")
+                     + catalogError;
+        bannerButton.setButtonText ("TRY AGAIN");
+        bannerButton.onClick = [this] { loadCatalog(); };
+        bannerButton.setVisible (true);
+    }
+    else if (catalog.hubVersion.isNotEmpty() && compareVersions (catalog.hubVersion, P0RT4L_VERSION_STRING) > 0)
+    {
+        bannerColour = colours::cyan;
+        bannerText = "P0RT4L " + catalog.hubVersion + " is out (you have " + P0RT4L_VERSION_STRING + ").";
+        bannerButton.setButtonText ("GET IT");
+        auto link = catalog.hubFile.url.isNotEmpty() ? catalog.hubFile.url : catalog.hubPage;
+        bannerButton.onClick = [link] { juce::URL (link).launchInDefaultBrowser(); };
+        bannerButton.setVisible (true);
+    }
+    resized();
+    repaint();
+}
+
+void MainComponent::rebuildRows()
+{
+    // keep the rows that are working
+    std::map<juce::String, PluginRow*> old;
+    for (auto* r : rows)
+        old[r->info.id] = r;
+
+    // the website's order, but what has no download for this system at the end
+    std::vector<const PluginInfo*> order;
+    for (auto& p : catalog.plugins)
+        if (! p.fileFor (thisSystem()).isEmpty())
+            order.push_back (&p);
+    for (auto& p : catalog.plugins)
+        if (p.fileFor (thisSystem()).isEmpty())
+            order.push_back (&p);
+
+    juce::OwnedArray<PluginRow> fresh;
+    for (auto* pp : order)
+    {
+        auto& p = *pp;
+        auto it = old.find (p.id);
+        if (it != old.end())
+        {
+            auto* r = rows.removeAndReturn (rows.indexOf (it->second));
+            r->info = p;
+            fresh.add (r);
+        }
+        else
+        {
+            auto* r = fresh.add (new PluginRow (*this, p));
+            listHolder.addAndMakeVisible (r);
+        }
+        if (! fresh.getLast()->busy)
+            fresh.getLast()->setInstalled (installer->find (p));
+    }
+    for (int i = rows.size(); --i >= 0;)     // gone from the list: out, unless it is working
+        if (rows[i]->busy)
+            fresh.add (rows.removeAndReturn (i));
+    rows.clear();
+    rows.swapWith (fresh);
+    refreshCounts();
+    layoutRows();
+}
+
+void MainComponent::refreshCounts()
+{
+    int nInst = 0, nUpd = 0;
+    for (auto* r : rows)
+    {
+        if (r->installed.any())
+            ++nInst;
+        if (r->installed.any() && r->hasUpdate() && r->status() == PluginRow::Status::update)
+            ++nUpd;
+    }
+    tabAll.setButtonText ("ALL  " + juce::String ((int) rows.size()));
+    tabInstalled.setButtonText ("INSTALLED  " + juce::String (nInst));
+    tabUpdates.setButtonText ("UPDATES  " + juce::String (nUpd));
+    updateAllButton.setEnabled (nUpd > 0);
+    styleButton (updateAllButton, nUpd > 0 ? "solid" : "ghost");
+    updateAllButton.setButtonText (nUpd > 0 ? "UPDATE ALL (" + juce::String (nUpd) + ")" : "ALL UP TO DATE");
+}
+
+void MainComponent::layoutRows()
+{
+    auto w = viewport.getMaximumVisibleWidth();
+    if (w <= 0)
+        w = viewport.getWidth();
+    int y = 0;
+    const int h = 176, gap = 12;
+    auto q = search.getText().trim();
+    for (auto* r : rows)
+    {
+        bool show = r->matches (q);
+        if (tab == Tab::installed)
+            show = show && r->installed.any();
+        if (tab == Tab::updates)
+            show = show && r->status() == PluginRow::Status::update;
+        r->setVisible (show);
+        if (show)
+        {
+            r->setBounds (0, y, w, h);
+            y += h + gap;
+        }
+    }
+    listHolder.setSize (w, juce::jmax (y, 1));
+    repaint();
+}
+
+//======================================================================================================================
+void MainComponent::installPlugin (const juce::String& id)
+{
+    PluginRow* row = nullptr;
+    for (auto* r : rows)
+        if (r->info.id == id)
+            row = r;
+    if (row == nullptr || row->busy)
+        return;
+
+    row->stopFlag->store (false);
+    row->setBusy (true, "Waiting");
+    auto info = row->info;
+    auto stop = row->stopFlag;
+    auto* inst = installer.get();
+    juce::Component::SafePointer<MainComponent> safe (this);
+
+    jobs.addJob ([safe, info, stop, inst]
+    {
+        auto lastSent = std::make_shared<juce::uint32> (0);
+        auto r = inst->install (info, [safe, id = info.id, stop, lastSent] (double p, const juce::String& w)
+        {
+            auto now = juce::Time::getMillisecondCounter();
+            if (now - *lastSent > 60 || p >= 0.85)
+            {
+                *lastSent = now;
+                juce::MessageManager::callAsync ([safe, id, p, w]
+                {
+                    if (safe != nullptr)
+                        for (auto* rw : safe->rows)
+                            if (rw->info.id == id && rw->busy)
+                                rw->setProgress (p, w);
+                });
+            }
+            return ! stop->load();
+        });
+        juce::MessageManager::callAsync ([safe, id = info.id, r]
+        {
+            if (safe == nullptr)
+                return;
+            for (auto* rw : safe->rows)
+                if (rw->info.id == id)
+                {
+                    rw->setBusy (false);
+                    rw->setInstalled (safe->installer->find (rw->info));
+                    if (r.failed() && r.getErrorMessage() != "Stopped")
+                        rw->setError (r.getErrorMessage());
+                }
+            safe->refreshCounts();
+            safe->layoutRows();
+        });
+    });
+}
+
+void MainComponent::stopPlugin (const juce::String& id)
+{
+    for (auto* r : rows)
+        if (r->info.id == id)
+            r->stopFlag->store (true);
+}
+
+void MainComponent::removePlugin (const juce::String& id)
+{
+    const PluginRow* row = nullptr;
+    for (auto* r : rows)
+        if (r->info.id == id)
+            row = r;
+    if (row == nullptr || row->busy)
+        return;
+
+    juce::StringArray where;
+    for (auto& p : row->installed.paths)
+        where.add (tilde (juce::File (p), options.home));
+    auto name = row->info.name;
+    juce::Component::SafePointer<MainComponent> safe (this);
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::NoIcon)
+                                      .withTitle ("REMOVE " + name.toUpperCase() + "?")
+                                      .withMessage ("This deletes:\n\n" + where.joinIntoString ("\n")
+                                                    + "\n\nProjects that use it will miss it until you install it again.")
+                                      .withButton ("REMOVE")
+                                      .withButton ("CANCEL")
+                                      .withAssociatedComponent (this),
+                                  [safe, id] (int result)
+                                  {
+                                      if (safe == nullptr || result != 1)
+                                          return;
+                                      for (auto* r : safe->rows)
+                                          if (r->info.id == id)
+                                          {
+                                              auto res = safe->installer->remove (r->info);
+                                              r->setInstalled (safe->installer->find (r->info));
+                                              r->setError (res.failed() ? res.getErrorMessage() : juce::String());
+                                          }
+                                      safe->refreshCounts();
+                                      safe->layoutRows();
+                                  });
+}
+
+void MainComponent::updateAll()
+{
+    for (auto* r : rows)
+        if (r->status() == PluginRow::Status::update && ! r->busy)
+            installPlugin (r->info.id);
+}
+
+//======================================================================================================================
+juce::Image MainComponent::imageFor (const juce::String& url)
+{
+    if (url.isEmpty())
+        return {};
+    {
+        const juce::ScopedLock sl (imageLock);
+        auto it = images.find (url);
+        if (it != images.end())
+            return it->second;
+        if (imagesAsked.contains (url))
+            return {};
+        imagesAsked.add (url);
+    }
+    auto cache = options.data.getChildFile ("pictures").getChildFile (juce::String::toHexString (url.hashCode64()) + ".img");
+    juce::Component::SafePointer<MainComponent> safe (this);
+    fetches.addJob ([safe, url, cache]
+    {
+        juce::MemoryBlock mb;
+        juce::String error;
+        bool fresh = false;
+        if (! cache.loadFileAsData (mb) || mb.isEmpty())
+        {
+            if (! fetch (url, mb, error))
+                return;
+            fresh = true;
+        }
+        auto img = juce::ImageFileFormat::loadFrom (mb.getData(), mb.getSize());
+        if (! img.isValid())
+            return;
+        if (fresh)
+        {
+            cache.getParentDirectory().createDirectory();
+            cache.replaceWithData (mb.getData(), mb.getSize());
+        }
+        // made small once here, so the list scrolls smoothly (twice the size on screen, for sharp high-DPI screens)
+        if (img.getWidth() > 600)
+            img = img.rescaled (600, juce::jmax (1, img.getHeight() * 600 / img.getWidth()), juce::Graphics::highResamplingQuality);
+        juce::MessageManager::callAsync ([safe, url, img]
+        {
+            if (safe == nullptr)
+                return;
+            {
+                const juce::ScopedLock sl (safe->imageLock);
+                safe->images[url] = img;
+            }
+            for (auto* r : safe->rows)
+                if (r->info.image == url)
+                    r->repaint();
+        });
+    });
+    return {};
+}
+
+//======================================================================================================================
+void MainComponent::timerCallback()
+{
+    for (auto* r : rows)       // the running block of a download of unknown size
+        if (r->busy && r->progress < 0.0)
+            r->repaint();
+
+    if (options.shot != juce::File())
+    {
+        bool picturesThere = true;
+        for (auto* r : rows)
+            if (r->isVisible() && r->getBoundsInParent().getY() < viewport.getHeight())
+            {
+                const juce::ScopedLock sl (imageLock);
+                if (images.find (r->info.image) == images.end())
+                    picturesThere = false;
+            }
+        if (options.autoInstall.isNotEmpty() && ! loading && ! rows.isEmpty())
+        {
+            for (auto& id : juce::StringArray::fromTokens (options.autoInstall, ",", {}))
+                installPlugin (id);
+            options.autoInstall.clear();
+        }
+        if ((! loading && picturesThere && ! isBusy() && ++shotWait > 4) || ++shotWait > 600)
+            takeShot();
+    }
+}
+
+void MainComponent::takeShot()
+{
+    auto shot = options.shot;
+    options.shot = juce::File();
+    auto img = createComponentSnapshot (getLocalBounds(), true, 1.0f);
+    shot.deleteFile();
+    juce::FileOutputStream out (shot);
+    juce::PNGImageFormat().writeImageToStream (img, out);
+    out.flush();
+    juce::JUCEApplicationBase::quit();
+}
+
+//======================================================================================================================
+void MainComponent::paint (juce::Graphics& g)
+{
+    using namespace colours;
+    auto& look = Look::get();
+    g.fillAll (bg);
+
+    // header: the logo, the name, the line under it
+    auto head = getLocalBounds().removeFromTop (88).reduced (20, 14);
+    auto logoBox = head.removeFromLeft (60);
+    g.drawImage (logo, logoBox.toFloat(), juce::RectanglePlacement::centred);
+    g.setColour (line);
+    g.drawRect (logoBox, 1);
+    head.removeFromLeft (16);
+    g.setColour (text);
+    g.setFont (look.mono (30.0f, 2).withExtraKerningFactor (0.14f));
+    g.drawText ("P0RT4L", head.removeFromTop (36), juce::Justification::bottomLeft);
+    g.setColour (cyan);
+    g.setFont (look.mono (12.0f, 1).withExtraKerningFactor (0.2f));
+    g.drawText ("SWTDR34MZ PLUGIN HUB  //  v" + juce::String (P0RT4L_VERSION_STRING), head.removeFromTop (20),
+                juce::Justification::centredLeft);
+
+    g.setColour (line);
+    g.fillRect (0, 88, getWidth(), 1);
+    g.fillRect (0, tabsBottom, getWidth(), 1);
+
+    if (bannerText.isNotEmpty())
+    {
+        g.setColour (bannerColour.withAlpha (0.12f));
+        g.fillRect (bannerArea);
+        g.setColour (bannerColour);
+        g.fillRect (bannerArea.withWidth (3));
+        g.setFont (look.sans (15.0f, 1));
+        g.drawFittedText (bannerText, bannerArea.reduced (16, 0).withTrimmedRight (bannerButton.isVisible() ? 140 : 0),
+                          juce::Justification::centredLeft, 2, 1.0f);
+    }
+
+    // the list is empty: why
+    if (rows.isEmpty() || listHolder.getHeight() <= 1)
+    {
+        g.setColour (muted);
+        g.setFont (look.mono (14.0f, 1));
+        juce::String msg = loading && rows.isEmpty() ? "LOADING THE PLUGINS ..."
+                         : rows.isEmpty()           ? "NO PLUGINS TO SHOW"
+                         : tab == Tab::installed    ? "NOTHING INSTALLED YET"
+                         : tab == Tab::updates      ? "EVERYTHING IS UP TO DATE"
+                                                    : "NOTHING FOUND";
+        g.drawText (msg, viewport.getBounds(), juce::Justification::centred);
+    }
+
+    // footer: where things go
+    auto foot = footArea;
+    g.setColour (line);
+    g.fillRect (foot.removeFromTop (1));
+    juce::StringArray parts;
+    auto pl = installer->getPlaces();
+    for (auto k : pl.kinds())
+        if (k != Kind::clap)
+            parts.add (kindName (k) + "  " + tilde (pl.folderFor (k), options.home));
+    g.setColour (muted);
+    g.setFont (look.mono (12.0f));
+    g.drawFittedText (parts.joinIntoString ("     "), foot.reduced (20, 0).withTrimmedRight (270), juce::Justification::centredLeft, 1, 0.7f);
+}
+
+void MainComponent::resized()
+{
+    auto r = getLocalBounds();
+    auto head = r.removeFromTop (88).reduced (20, 0);
+    updateAllButton.setBounds (head.removeFromRight (190).withSizeKeepingCentre (190, 38));
+    head.removeFromRight (10);
+    refreshButton.setBounds (head.removeFromRight (120).withSizeKeepingCentre (120, 38));
+
+    auto tabs = r.removeFromTop (54).reduced (12, 8);
+    search.setBounds (tabs.removeFromRight (juce::jmin (280, tabs.getWidth() / 3)).withTrimmedRight (8).withSizeKeepingCentre (
+        juce::jmin (272, tabs.getWidth() / 3 - 8), 34));
+    for (auto* t : { &tabAll, &tabInstalled, &tabUpdates })
+        t->setBounds (tabs.removeFromLeft (150));
+    tabsBottom = 88 + 54;
+
+    footArea = r.removeFromBottom (48);
+    foldersButton.setBounds (footArea.withTrimmedRight (20).removeFromRight (110).withSizeKeepingCentre (110, 30)
+                                 .translated (-140, 0));
+    openButton.setBounds (footArea.withTrimmedRight (20).removeFromRight (130).withSizeKeepingCentre (130, 30));
+
+    bannerArea = {};
+    if (bannerText.isNotEmpty())
+    {
+        bannerArea = r.removeFromTop (52).reduced (20, 8);
+        if (bannerButton.isVisible())
+            bannerButton.setBounds (bannerArea.withTrimmedRight (8).removeFromRight (120).withSizeKeepingCentre (120, 30));
+    }
+    viewport.setBounds (r.reduced (20, 12));
+    layoutRows();
+}
+} // namespace p0rt4l

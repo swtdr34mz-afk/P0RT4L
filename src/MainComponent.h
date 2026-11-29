@@ -1,0 +1,87 @@
+// The hub's window content: the header, the tabs (ALL / INSTALLED / UPDATES) with the search, the list of plugins,
+// and the footer with the folders.
+#pragma once
+#include "Catalog.h"
+#include "Installer.h"
+#include "Look.h"
+#include <juce_gui_extra/juce_gui_extra.h>
+
+namespace p0rt4l
+{
+struct Options
+{
+    juce::String catalogUrl = Catalog::defaultUrl;
+    juce::File home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+    juce::File data;                 // the settings folder (installed.json, the pictures, the last list)
+    juce::File shot;                 // --shot: a picture of the window into this file, then quit (for the website/tests)
+    juce::String shotTab;            // --tab all|installed|updates for the picture
+    juce::String autoInstall;        // --install ID,ID: install these at the start (with --shot: for the tests)
+};
+
+class PluginRow;
+
+class MainComponent : public juce::Component, private juce::Timer
+{
+public:
+    MainComponent (const Options&, juce::PropertiesFile& settings);
+    ~MainComponent() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+    // the row asks for these
+    void installPlugin (const juce::String& id);
+    void removePlugin (const juce::String& id);
+    void stopPlugin (const juce::String& id);
+    const Catalog& getCatalog() const { return catalog; }
+    juce::Image imageFor (const juce::String& url);
+
+    bool isBusy() const;
+
+private:
+    enum class Tab { all, installed, updates };
+
+    void timerCallback() override;
+    void loadCatalog();
+    void catalogArrived (const juce::String& json, const juce::String& error, bool fromCache);
+    void rebuildRows();
+    void layoutRows();
+    void refreshCounts();
+    void showFolders();
+    Places folders() const;
+    void applyFolders();
+    void updateAll();
+    void takeShot();
+
+    Options options;
+    juce::PropertiesFile& settings;
+    std::unique_ptr<Installer> installer;
+    Catalog catalog;
+    juce::String catalogError;
+    bool loading = true, offline = false;
+
+    juce::Image logo;
+    juce::TextButton refreshButton { "REFRESH" }, updateAllButton { "UPDATE ALL" };
+    juce::TextButton tabAll { "ALL" }, tabInstalled { "INSTALLED" }, tabUpdates { "UPDATES" };
+    juce::TextEditor search;
+    juce::TextButton bannerButton, foldersButton { "FOLDERS" }, openButton { "OPEN FOLDER" };
+    juce::String bannerText;
+    juce::Colour bannerColour;
+    Tab tab = Tab::all;
+
+    juce::Viewport viewport;
+    juce::Component listHolder;
+    juce::OwnedArray<PluginRow> rows;
+
+    juce::ThreadPool jobs { 1 };       // installs and removes, one after the other
+    juce::ThreadPool fetches { 3 };    // the list and the pictures
+    std::map<juce::String, juce::Image> images;
+    juce::StringArray imagesAsked;
+    juce::CriticalSection imageLock;
+
+    int shotWait = 0, tabsBottom = 0;
+    juce::Rectangle<int> footArea, bannerArea;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
+};
+} // namespace p0rt4l

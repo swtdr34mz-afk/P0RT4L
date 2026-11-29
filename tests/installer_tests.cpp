@@ -1,0 +1,227 @@
+// The installer's tests: a made-up plugin "TESTSYNTH 1" in archives like the real releases (a folder with the bundles
+// and a README, zipped or as .tar.gz), installed into a made-up home, found, updated, found again without
+// installed.json, renamed, stopped halfway and removed. No internet needed; runs on Windows, the Mac and Linux.
+#include "Catalog.h"
+#include "Installer.h"
+#include <iostream>
+
+using namespace p0rt4l;
+
+static int failures = 0, checks = 0;
+#define CHECK(cond) do { ++checks; if (! (cond)) { ++failures; std::cout << "FAILED line " << __LINE__ << ": " #cond << std::endl; } } while (0)
+#define CHECK_OK(result) do { auto _r = (result); ++checks; if (_r.failed()) { ++failures; std::cout << "FAILED line " << __LINE__ << ": " << _r.getErrorMessage() << std::endl; } } while (0)
+
+static void write (const juce::File& f, const juce::String& text)
+{
+    f.getParentDirectory().createDirectory();
+    f.replaceWithText (text);
+}
+
+// one bundle in the shape JUCE builds them, with the version and maker where JUCE puts them
+static void makeBundle (const juce::File& dir, const juce::String& file, Kind kind, const juce::String& version, bool ours = true)
+{
+    auto vendor = ours ? juce::String ("swtdr34mz") : juce::String ("Someone Else");
+    auto b = dir.getChildFile (file);
+    if (kind == Kind::vst3)
+    {
+        write (b.getChildFile ("Contents/Resources/moduleinfo.json"),
+               "{\n  \"Name\": \"" + b.getFileNameWithoutExtension() + "\",\n  \"Version\": \"" + version + "\",\n"
+               "  \"Factory Info\": {\n    \"Vendor\": \"" + vendor + "\",\n  },\n}\n");
+        write (b.getChildFile ("Contents/x86_64-win/" + b.getFileNameWithoutExtension() + ".vst3"), "binary " + version);
+    }
+    else if (kind == Kind::au)
+        write (b.getChildFile ("Contents/Info.plist"),
+               "<plist><dict><key>CFBundleShortVersionString</key>\n<string>" + version + "</string><key>name</key><string>"
+               + vendor + ": TESTSYNTH 1</string></dict></plist>");
+    else if (kind == Kind::lv2)
+    {
+        write (b.getChildFile ("manifest.ttl"), "<https://github.com/" + (ours ? juce::String ("swtdr34mz-afk") : "other") + "/TESTSYNTH-1> a lv2:Plugin .");
+        write (b.getChildFile ("plugin.so"), "binary " + version);
+    }
+}
+
+static juce::Array<Kind> formatsHere()
+{
+   #if JUCE_MAC
+    return { Kind::vst3, Kind::au };
+   #elif JUCE_WINDOWS
+    return { Kind::vst3 };
+   #else
+    return { Kind::vst3, Kind::lv2 };
+   #endif
+}
+
+static juce::String extOf (Kind k)
+{
+    return k == Kind::vst3 ? ".vst3" : k == Kind::au ? ".component" : ".lv2";
+}
+
+static bool zipFolder (const juce::File& folder, const juce::File& zip)
+{
+    juce::ZipFile::Builder builder;
+    for (auto& f : folder.findChildFiles (juce::File::findFiles, true))
+        builder.addFile (f, 9, f.getRelativePathFrom (folder.getParentDirectory()).replaceCharacter ('\\', '/'));
+    zip.deleteFile();
+    juce::FileOutputStream out (zip);
+    return out.openedOk() && builder.writeToStream (out, nullptr);
+}
+
+static bool tarFolder (const juce::File& folder, const juce::File& tgz)
+{
+    juce::ChildProcess cp;
+    if (! cp.start (juce::StringArray { "tar", "-czf", tgz.getFullPathName(), "-C", folder.getParentDirectory().getFullPathName(),
+                                         folder.getFileName() }))
+        return false;
+    cp.waitForProcessToFinish (60000);
+    return cp.getExitCode() == 0;
+}
+
+// the release archive of a version: TESTSYNTH1-<version>-<System>.zip / .tar.gz with the folder TESTSYNTH1-<System>
+static juce::File makeRelease (const juce::File& root, const juce::String& version, const juce::String& bundleName, bool tgz)
+{
+    auto folder = root.getChildFile ("build-" + version).getChildFile ("TESTSYNTH1-System");
+    folder.deleteRecursively();
+    for (auto k : formatsHere())
+        makeBundle (folder, bundleName + extOf (k), k, version);
+    write (folder.getChildFile ("README.md"), "readme");
+    write (folder.getChildFile ("TESTSYNTH 1"), "standalone app (not installed)");
+    auto archive = root.getChildFile ("TESTSYNTH1-" + version + (tgz ? "-System.tar.gz" : "-System.zip"));
+    archive.deleteFile();
+    bool ok = tgz ? tarFolder (folder, archive) : zipFolder (folder, archive);
+    jassert (ok);
+    juce::ignoreUnused (ok);
+    return archive;
+}
+
+static juce::String catalogJson (const juce::String& version, const juce::File& archive)
+{
+    return "{ \"format\": 1, \"hub\": { \"version\": \"9.9.9\", \"page\": \"https://example.org\", \"files\": {} },"
+           "  \"plugins\": [ { \"id\": \"TESTSYNTH-1\", \"name\": \"TESTSYNTH 1\", \"description\": \"A test.\","
+           "    \"image\": \"\", \"tags\": [\"VST3\"], \"version\": \"v" + version + "\", \"page\": \"https://example.org\","
+           "    \"files\": { \"" + thisSystem() + "\": { \"name\": \"" + archive.getFileName() + "\", \"url\": "
+           + juce::JSON::toString (archive.getFullPathName()) + " } } },"
+           "  { \"id\": \"OTHER\", \"name\": \"OTHER\", \"version\": \"1.0.0\", \"files\": {} } ] }";
+}
+
+static PluginInfo pluginOf (const juce::String& json)
+{
+    Catalog c;
+    juce::String error;
+    auto ok = c.parse (json, error);
+    CHECK (ok);
+    CHECK (c.plugins.size() == 2);
+    return c.plugins.front();
+}
+
+static const auto anyProgress = [] (double, const juce::String&) { return true; };
+
+int main()
+{
+
+    // versions
+    CHECK (compareVersions ("1.10.0", "1.9.2") > 0);
+    CHECK (compareVersions ("v1.0.1", "1.0.1") == 0);
+    CHECK (compareVersions ("1.0", "1.0.0") == 0);
+    CHECK (compareVersions ("0.9", "1.0.0") < 0);
+    CHECK (normalise (juce::String::fromUTF8 ("MF FRANZB\xc3\x84R")) == "MFFRANZBAR");
+    CHECK (normalise ("PROBLEM-12") == normalise ("PROBLEM 12"));
+
+    // a list that is no list
+    {
+        Catalog c;
+        juce::String error;
+        CHECK (! c.parse ("<html>", error) && error.isNotEmpty());
+        CHECK (! c.parse ("{\"format\": 2, \"plugins\": [{\"id\": \"x\"}]}", error));
+    }
+
+    auto root = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("p0rt4l-tests");
+    root.deleteRecursively();
+    auto home = root.getChildFile ("home");
+    auto data = root.getChildFile ("data");
+    auto system = root.getChildFile ("system/VST3");     // a "system" folder: only looked at
+    home.createDirectory();
+    system.createDirectory();
+
+    auto places = Places::defaults (home);
+    places.alsoLook = { system };
+    Installer installer (data, places);
+    CHECK (places.vst3.isAChildOf (home));
+
+    for (bool tgz : { false, true })
+    {
+       #if JUCE_WINDOWS
+        if (tgz)
+            continue;      // Windows gets zips only
+       #endif
+        std::cout << "--- " << (tgz ? "tar.gz" : "zip") << std::endl;
+
+        // install 1.0.0
+        auto a1 = makeRelease (root, "1.0.0", "TESTSYNTH 1", tgz);
+        auto p1 = pluginOf (catalogJson ("1.0.0", a1));
+        CHECK (p1.version == "1.0.0");
+        CHECK (! installer.find (p1).any());
+        CHECK_OK (installer.install (p1, anyProgress));
+        auto i1 = installer.find (p1);
+        CHECK (i1.byHub && i1.version == "1.0.0");
+        CHECK (i1.paths.size() == formatsHere().size());
+        for (auto k : formatsHere())
+            CHECK (places.folderFor (k).getChildFile ("TESTSYNTH 1" + extOf (k)).isDirectory());
+        CHECK (! places.vst3.getChildFile ("README.md").exists());
+        CHECK (! places.vst3.getChildFile ("TESTSYNTH 1").exists());
+        CHECK (data.getChildFile ("downloads").findChildFiles (juce::File::findFilesAndDirectories, false).isEmpty());
+
+        // update to 1.1.0
+        auto a2 = makeRelease (root, "1.1.0", "TESTSYNTH 1", tgz);
+        auto p2 = pluginOf (catalogJson ("1.1.0", a2));
+        CHECK (compareVersions (p2.version, installer.find (p2).version) > 0);
+        CHECK_OK (installer.install (p2, anyProgress));
+        CHECK (installer.find (p2).version == "1.1.0");
+        CHECK (bundleVersion (places.vst3.getChildFile ("TESTSYNTH 1.vst3")) == "1.1.0");
+
+        // without installed.json (put there by hand): still found, its version read from the bundle
+        installer.getManifestFile().deleteFile();
+        auto byHand = installer.find (p2);
+        CHECK (byHand.any() && ! byHand.byHub && byHand.version == "1.1.0");
+
+        // a plugin of someone else with the same name: not ours, not touched
+        makeBundle (system, "TESTSYNTH 1.vst3", Kind::vst3, "5.0", false);
+        CHECK (! installer.find (p2).paths.contains (system.getChildFile ("TESTSYNTH 1.vst3").getFullPathName()));
+        system.getChildFile ("TESTSYNTH 1.vst3").deleteRecursively();
+
+        // the bundle gets a new name in 1.2.0: the old one goes
+        auto a3 = makeRelease (root, "1.2.0", "TESTSYNTH-1", tgz);
+        auto p3 = pluginOf (catalogJson ("1.2.0", a3));
+        CHECK_OK (installer.install (p3, anyProgress));
+        CHECK (! places.vst3.getChildFile ("TESTSYNTH 1.vst3").exists());
+        CHECK (places.vst3.getChildFile ("TESTSYNTH-1.vst3").isDirectory());
+        CHECK (installer.find (p3).paths.size() == formatsHere().size());
+
+        // stopped halfway: nothing changes
+        auto r = installer.install (p2, [] (double p, const juce::String&) { return p < 0.5; });
+        CHECK (r.failed() && r.getErrorMessage() == "Stopped");
+        CHECK (installer.find (p3).version == "1.2.0");
+
+        // a download that is not there
+        auto broken = p3;
+        broken.files[thisSystem()].url = root.getChildFile ("missing.zip").getFullPathName();
+        CHECK (installer.install (broken, anyProgress).failed());
+        CHECK (installer.find (p3).version == "1.2.0");
+
+        // remove
+        CHECK_OK (installer.remove (p3));
+        CHECK (! installer.find (p3).any());
+        for (auto k : formatsHere())
+            CHECK (places.folderFor (k).findChildFiles (juce::File::findFilesAndDirectories, false).isEmpty());
+    }
+
+    // no download for this system
+    {
+        auto p = pluginOf (catalogJson ("1.0.0", root.getChildFile ("x.zip")));
+        p.files.clear();
+        CHECK (installer.install (p, anyProgress).failed());
+    }
+
+    root.deleteRecursively();
+    std::cout << checks - failures << " / " << checks << " checks passed" << std::endl;
+    return failures == 0 ? 0 : 1;
+}
