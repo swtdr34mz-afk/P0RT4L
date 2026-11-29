@@ -1,6 +1,6 @@
 # P0RT4L
 
-The plugin hub of **swtdr34mz**: one window for all the plugins. It shows every plugin from the website and whether
+The plugin hub of **swtdr34mz**: one window for all the plugins and the SWTD AUDIO tools. It shows every plugin from the website and whether
 it is installed, and it can install, update and remove each one with one click. For **Windows**, the **Mac** (Apple
 Silicon and Intel) and **Linux**. Part of the SWTD AUDIO series.
 
@@ -11,7 +11,10 @@ Silicon and Intel) and **Linux**. Part of the SWTD AUDIO series.
 
 ## What it does
 
-- Lists every plugin from [the website](https://swtdr34mz-afk.github.io) with its picture, text and newest version.
+- Lists every plugin from [the website](https://swtdr34mz-afk.github.io) with its picture, text and newest version,
+  and under **SWTD AUDIO** every tool from [the SWTD AUDIO page](https://swtdr34mz-afk.github.io/SWTD.audio/).
+- Installs the tools' programs too (Windows `%LOCALAPPDATA%\Programs\SWTD AUDIO`, Mac `~/Applications`, Linux
+  `~/.local/opt/swtd-audio` with a menu entry) and starts them with **START**; W1R3D opens in the browser.
 - Shows for each one: **not installed**, **installed** (with the version) or **update** waiting.
 - **INSTALL**, **UPDATE**, **REMOVE**, and **UPDATE ALL** for everything at once.
 - Installs into your own plugin folders, so no admin rights are needed:

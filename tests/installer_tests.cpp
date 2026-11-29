@@ -4,6 +4,9 @@
 #include "Catalog.h"
 #include "Installer.h"
 #include <iostream>
+#if ! JUCE_WINDOWS
+ #include <unistd.h>
+#endif
 
 using namespace p0rt4l;
 
@@ -218,6 +221,71 @@ int main()
         CHECK (! installer.find (p3).any());
         for (auto k : formatsHere())
             CHECK (places.folderFor (k).findChildFiles (juce::File::findFilesAndDirectories, false).isEmpty());
+    }
+
+    // an SWTD AUDIO tool: a program in a folder (like BR41NROD), and one with a plugin and a program (like V0LN4)
+    for (bool withPlugin : { false, true })
+    {
+        std::cout << "--- tool" << (withPlugin ? " with plugin" : "") << std::endl;
+        auto folder = root.getChildFile (withPlugin ? "build-tool2" : "build-tool").getChildFile ("SL1DE");
+        folder.deleteRecursively();
+       #if JUCE_MAC
+        write (folder.getChildFile ("SL1DE.app/Contents/Info.plist"),
+               "<plist><dict><key>CFBundleIdentifier</key><string>com.swtdaudio.sl1de</string><key>CFBundleShortVersionString</key>"
+               "<string>2.0.0</string></dict></plist>");
+        write (folder.getChildFile ("SL1DE.app/Contents/MacOS/SL1DE"), "program");
+       #elif JUCE_WINDOWS
+        write (folder.getChildFile ("SL1DE.exe"), "program");
+       #else
+        write (folder.getChildFile ("SL1DE"), "#!/bin/sh\necho hi\n");
+        write (folder.getChildFile ("sl1de.png"), "png");
+       #endif
+        write (folder.getChildFile ("README.txt"), "readme");
+        if (withPlugin)
+            for (auto k : formatsHere())
+                makeBundle (folder, "SL1DE" + extOf (k), k, "2.0.0");
+        auto archive = root.getChildFile (withPlugin ? "SL1DE2-Tool.zip" : "SL1DE-Tool.zip");
+        CHECK (zipFolder (folder, archive));
+        auto json = "{ \"format\": 1, \"plugins\": [], \"tools\": [ { \"id\": \"SL1DE\", \"name\": \"SL1DE\", \"subtitle\": \"One fader\","
+                    " \"kind\": \"app\", \"version\": \"2.0.0\", \"files\": { \"" + thisSystem() + "\": { \"name\": \"" + archive.getFileName()
+                    + "\", \"url\": " + juce::JSON::toString (archive.getFullPathName()) + " } } },"
+                    " { \"id\": \"W1R3D\", \"name\": \"W1R3D\", \"kind\": \"web\", \"open\": \"https://example.org/w1r3d/\" } ] }";
+        Catalog c;
+        juce::String error;
+        CHECK (c.parse (json, error));
+        CHECK (c.plugins.size() == 2);
+        auto tool = c.plugins[0];
+        CHECK (tool.isTool() && ! tool.isWeb() && tool.subtitle == "One fader");
+        CHECK (c.plugins[1].isWeb() && c.plugins[1].openUrl == "https://example.org/w1r3d/");
+
+        CHECK_OK (installer.install (tool, anyProgress));
+        auto i = installer.find (tool);
+        CHECK (i.byHub && i.version == "2.0.0");
+        CHECK (i.launch.isNotEmpty() && juce::File (i.launch).exists());
+        CHECK (juce::File (i.launch).isAChildOf (places.apps));
+        std::cout << "  program: " << i.launch << std::endl;
+       #if ! JUCE_MAC
+        CHECK (juce::File (i.launch).getParentDirectory().getChildFile ("README.txt").existsAsFile());
+        CHECK (! juce::File (i.launch).getParentDirectory().getChildFile ("SL1DE.vst3").exists());
+       #endif
+       #if JUCE_LINUX
+        CHECK (::access (i.launch.toRawUTF8(), X_OK) == 0);
+        CHECK (places.menuEntries.getChildFile ("swtd-sl1de.desktop").loadFileAsString().contains (i.launch));
+       #endif
+        CHECK (places.vst3.getChildFile ("SL1DE.vst3").isDirectory() == withPlugin);
+
+        // again (an update): replaced, not doubled
+        CHECK_OK (installer.install (tool, anyProgress));
+        CHECK (installer.find (tool).launch == i.launch);
+
+        CHECK_OK (installer.remove (tool));
+        auto gone = installer.find (tool);
+        CHECK (! gone.any() && gone.launch.isEmpty());
+        CHECK (! juce::File (i.launch).exists());
+       #if JUCE_LINUX
+        CHECK (! places.menuEntries.getChildFile ("swtd-sl1de.desktop").exists());
+       #endif
+        CHECK (! places.vst3.getChildFile ("SL1DE.vst3").exists());
     }
 
     // no download for this system

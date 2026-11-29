@@ -21,7 +21,7 @@ public:
         content = new MainComponent (options, settings);
         setContentOwned (content, false);
         setResizable (true, true);
-        setResizeLimits (820, 520, 10000, 10000);
+        setResizeLimits (980, 560, 10000, 10000);
 
         // the size and place from last time
         auto state = settings.getValue ("window");

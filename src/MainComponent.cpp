@@ -24,15 +24,19 @@ class PluginRow : public juce::Component
 public:
     PluginRow (MainComponent& o, const PluginInfo& p) : owner (o), info (p)
     {
-        for (auto* b : { &mainButton, &removeButton, &detailsButton })
+        for (auto* b : { &mainButton, &startButton, &removeButton, &detailsButton })
             addAndMakeVisible (b);
         styleButton (mainButton, "solid");
+        styleButton (startButton, "ghost");
+        startButton.onClick = [this] { owner.startPlugin (info.id); };
         styleButton (removeButton, "danger");
         styleButton (detailsButton, "ghost");
         mainButton.onClick = [this]
         {
             if (busy)
                 owner.stopPlugin (info.id);
+            else if (info.isWeb() || (status() == Status::upToDate && installed.launch.isNotEmpty()))
+                owner.startPlugin (info.id);
             else
                 owner.installPlugin (info.id);
         };
@@ -41,10 +45,12 @@ public:
         detailsButton.setTooltip (info.page);
     }
 
-    enum class Status { none, notAvailable, notInstalled, upToDate, update, unknownVersion };
+    enum class Status { none, notAvailable, notInstalled, upToDate, update, unknownVersion, web };
 
     Status status() const
     {
+        if (info.isWeb())
+            return Status::web;
         if (! installed.any())
             return info.fileFor (thisSystem()).isEmpty() ? Status::notAvailable : Status::notInstalled;
         if (installed.version.isEmpty() || info.version.isEmpty())
@@ -53,6 +59,7 @@ public:
     }
     bool hasUpdate() const { return status() == Status::update || (status() == Status::unknownVersion && canInstall()); }
     bool canInstall() const { return ! info.fileFor (thisSystem()).isEmpty(); }
+    bool canUse() const { return canInstall() || info.isWeb(); }
 
     void setInstalled (const Installed& i)
     {
@@ -99,21 +106,29 @@ public:
     void updateButtons()
     {
         auto s = status();
+        auto canStart = installed.launch.isNotEmpty() && ! busy;
         removeButton.setVisible (installed.any() && ! busy);
-        mainButton.setEnabled (busy || canInstall());
+        mainButton.setEnabled (busy || canUse());
         styleButton (mainButton, busy || s == Status::notAvailable ? "ghost" : "solid");
+        // a tool that is installed and up to date: START is the main button; with an update waiting, START under UPDATE
+        startButton.setVisible (canStart && s != Status::upToDate);
         if (busy)
             mainButton.setButtonText ("STOP");
+        else if (s == Status::web)
+            mainButton.setButtonText ("OPEN");
         else if (s == Status::notAvailable)
             mainButton.setButtonText ("NOT FOR " + systemName().toUpperCase() + " YET");
         else if (s == Status::notInstalled)
             mainButton.setButtonText ("INSTALL");
         else if (s == Status::update || s == Status::unknownVersion)
             mainButton.setButtonText ("UPDATE");
+        else if (canStart)
+            mainButton.setButtonText ("START");
         else
             mainButton.setButtonText ("REINSTALL");
-        if (s == Status::upToDate && ! busy)
+        if (s == Status::upToDate && ! busy && ! canStart)
             styleButton (mainButton, "ghost");
+        startButton.setButtonText ("START");
         resized();
     }
 
@@ -195,11 +210,12 @@ public:
             case Status::upToDate:       s = "INSTALLED  v" + installed.version; c = good; break;
             case Status::update:         s = "UPDATE  v" + installed.version + "  >  v" + info.version; c = warn; break;
             case Status::unknownVersion: s = "INSTALLED  (version unknown)"; c = good; break;
+            case Status::web:            s = "RUNS IN YOUR BROWSER"; c = cyan; break;
             case Status::none: break;
         }
         g.setColour (c);
         auto dot = st.removeFromLeft (14).toFloat().withSizeKeepingCentre (8.0f, 8.0f);
-        if (installed.any())
+        if (installed.any() || status() == Status::web)
             g.fillEllipse (dot);
         else
             g.drawEllipse (dot, 1.2f);
@@ -212,7 +228,8 @@ public:
         g.setColour (text.withAlpha (0.86f));
         g.setFont (look.sans (15.0f));
         auto lines = juce::jmax (1, t.getHeight() / 19);
-        g.drawFittedText (info.description, t, juce::Justification::topLeft, lines, 1.0f);
+        auto text_ = info.subtitle.isNotEmpty() ? info.subtitle + ". " + info.description : info.description;
+        g.drawFittedText (text_, t, juce::Justification::topLeft, lines, 1.0f);
 
         // working: the bar; an error: the message; otherwise the tags
         if (busy)
@@ -268,15 +285,17 @@ public:
         r.removeFromLeft (18);
         textArea = r;
 
-        buttons = buttons.withHeight (juce::jmin (buttons.getHeight(), 3 * 40));
+        auto many = startButton.isVisible() && removeButton.isVisible();
+        auto h = many ? 28 : 32, gap = many ? 6 : 8;
         mainButton.setBounds (buttons.removeFromTop (36));
-        buttons.removeFromTop (8);
-        if (removeButton.isVisible())
-        {
-            removeButton.setBounds (buttons.removeFromTop (32));
-            buttons.removeFromTop (8);
-        }
-        detailsButton.setBounds (buttons.removeFromTop (32));
+        buttons.removeFromTop (gap);
+        for (auto* b : { &startButton, &removeButton })
+            if (b->isVisible())
+            {
+                b->setBounds (buttons.removeFromTop (h));
+                buttons.removeFromTop (gap);
+            }
+        detailsButton.setBounds (buttons.removeFromTop (h));
     }
 
     MainComponent& owner;
@@ -288,7 +307,7 @@ public:
     std::shared_ptr<std::atomic<bool>> stopFlag = std::make_shared<std::atomic<bool>> (false);
 
 private:
-    juce::TextButton mainButton, removeButton { "REMOVE" }, detailsButton { "DETAILS" };
+    juce::TextButton mainButton, startButton { "START" }, removeButton { "REMOVE" }, detailsButton { "DETAILS" };
     juce::Rectangle<int> shotArea, textArea;
 };
 
@@ -337,8 +356,8 @@ public:
         g.drawText ("WHERE THE PLUGINS GO", 20, 16, getWidth() - 40, 24, juce::Justification::centredLeft);
         g.setColour (muted);
         g.setFont (look.sans (14.0f));
-        g.drawFittedText ("Your own plugin folders: no admin rights needed. Most DAWs look there by themselves; "
-                          "if yours does not, add the folder in its plugin settings.",
+        g.drawFittedText ("Your own folders: no admin rights needed. Most DAWs look there by themselves; "
+                          "if yours does not, add the folder in its plugin settings. APPS: the SWTD AUDIO programs.",
                           20, 42, getWidth() - 40, 40, juce::Justification::topLeft, 2, 1.0f);
         for (auto* row : rows)
         {
@@ -435,8 +454,22 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
     tabAll.onClick = [setTab] { setTab (Tab::all); };
     tabInstalled.onClick = [setTab] { setTab (Tab::installed); };
     tabUpdates.onClick = [setTab] { setTab (Tab::updates); };
-    auto startTab = options.shotTab == "installed" ? Tab::installed : options.shotTab == "updates" ? Tab::updates : Tab::all;
+    auto startTab = options.shotTab.endsWith ("installed") ? Tab::installed : options.shotTab.endsWith ("updates") ? Tab::updates : Tab::all;
     setTab (startTab);
+
+    for (auto* b : { &sectionPlugins, &sectionTools })
+    {
+        styleButton (*b, "section");
+        addAndMakeVisible (b);
+    }
+    sectionPlugins.onClick = [this] { setSection (Section::plugins); };
+    sectionTools.onClick = [this] { setSection (Section::tools); };
+    sectionTools.setTooltip ("The SWTD AUDIO tools: BR41NROD, SL1D3, SYNC0P, R3W1ND and more");
+    section = settings.getValue ("section") == "tools" ? Section::tools : Section::plugins;
+    if (options.shotTab.startsWith ("tools"))
+        section = Section::tools;
+    sectionPlugins.setToggleState (section == Section::plugins, juce::dontSendNotification);
+    sectionTools.setToggleState (section == Section::tools, juce::dontSendNotification);
 
     refreshButton.onClick = [this] { loadCatalog(); };
     refreshButton.setTooltip ("Load the list of plugins again");
@@ -511,7 +544,7 @@ bool MainComponent::isBusy() const
 Places MainComponent::folders() const
 {
     auto p = Places::defaults (options.home);
-    for (auto k : { Kind::vst3, Kind::au, Kind::lv2, Kind::clap })
+    for (auto k : { Kind::vst3, Kind::au, Kind::lv2, Kind::clap, Kind::app })
     {
         auto v = settings.getValue ("folder." + kindName (k));
         if (v.isEmpty() || p.folderFor (k) == juce::File())
@@ -522,6 +555,7 @@ Places MainComponent::folders() const
             case Kind::au:   p.au = juce::File (v); break;
             case Kind::lv2:  p.lv2 = juce::File (v); break;
             case Kind::clap: p.clap = juce::File (v); break;
+            case Kind::app:  p.apps = juce::File (v); break;
         }
     }
     return p;
@@ -664,20 +698,27 @@ void MainComponent::rebuildRows()
 
 void MainComponent::refreshCounts()
 {
-    int nInst = 0, nUpd = 0;
+    int nAll = 0, nInst = 0, nUpd = 0, nUpdEverywhere = 0, nTools = 0;
     for (auto* r : rows)
     {
+        auto upd = r->installed.any() && r->status() == PluginRow::Status::update;
+        nUpdEverywhere += upd ? 1 : 0;
+        nTools += r->info.isTool() ? 1 : 0;
+        if (r->info.isTool() != (section == Section::tools))
+            continue;
+        ++nAll;
         if (r->installed.any())
             ++nInst;
-        if (r->installed.any() && r->hasUpdate() && r->status() == PluginRow::Status::update)
+        if (upd)
             ++nUpd;
     }
-    tabAll.setButtonText ("ALL  " + juce::String ((int) rows.size()));
+    tabAll.setButtonText ("ALL  " + juce::String (nAll));
     tabInstalled.setButtonText ("INSTALLED  " + juce::String (nInst));
     tabUpdates.setButtonText ("UPDATES  " + juce::String (nUpd));
-    updateAllButton.setEnabled (nUpd > 0);
-    styleButton (updateAllButton, nUpd > 0 ? "solid" : "ghost");
-    updateAllButton.setButtonText (nUpd > 0 ? "UPDATE ALL (" + juce::String (nUpd) + ")" : "ALL UP TO DATE");
+    updateAllButton.setEnabled (nUpdEverywhere > 0);
+    styleButton (updateAllButton, nUpdEverywhere > 0 ? "solid" : "ghost");
+    updateAllButton.setButtonText (nUpdEverywhere > 0 ? "UPDATE ALL (" + juce::String (nUpdEverywhere) + ")" : "ALL UP TO DATE");
+    sectionTools.setVisible (nTools > 0 || section == Section::tools);
 }
 
 void MainComponent::layoutRows()
@@ -698,8 +739,8 @@ void MainComponent::layoutRows()
     };
     std::stable_sort (sorted.begin(), sorted.end(), [this, &when] (const PluginRow* a, const PluginRow* b)
     {
-        if (a->canInstall() != b->canInstall())
-            return a->canInstall();
+        if (a->canUse() != b->canUse())
+            return a->canUse();
         switch (sort)
         {
             case Sort::downloads: if (a->info.downloads != b->info.downloads) return a->info.downloads > b->info.downloads; break;
@@ -711,7 +752,7 @@ void MainComponent::layoutRows()
 
     for (auto* r : sorted)
     {
-        bool show = r->matches (q);
+        bool show = r->matches (q) && r->info.isTool() == (section == Section::tools);
         if (tab == Tab::installed)
             show = show && r->installed.any();
         if (tab == Tab::updates)
@@ -788,6 +829,31 @@ void MainComponent::installPlugin (const juce::String& id)
             safe->layoutRows();
         });
     });
+}
+
+void MainComponent::startPlugin (const juce::String& id)
+{
+    for (auto* r : rows)
+        if (r->info.id == id)
+        {
+            if (r->info.isWeb())
+                juce::URL (r->info.openUrl.isNotEmpty() ? r->info.openUrl : r->info.page).launchInDefaultBrowser();
+            else if (r->installed.launch.isNotEmpty() && ! juce::File (r->installed.launch).startAsProcess())
+                r->setError ("Could not start " + r->info.name + ".");
+        }
+}
+
+void MainComponent::setSection (Section s)
+{
+    section = s;
+    sectionPlugins.setToggleState (s == Section::plugins, juce::dontSendNotification);
+    sectionTools.setToggleState (s == Section::tools, juce::dontSendNotification);
+    settings.setValue ("section", s == Section::tools ? "tools" : "plugins");
+    search.setTextToShowWhenEmpty (s == Section::tools ? "Search the tools" : "Search the plugins", colours::muted);
+    refreshCounts();
+    layoutRows();
+    viewport.setViewPosition (0, 0);
+    repaint();
 }
 
 void MainComponent::stopPlugin (const juce::String& id)
@@ -980,6 +1046,7 @@ void MainComponent::paint (juce::Graphics& g)
         g.setFont (look.mono (14.0f, 1));
         juce::String msg = loading && rows.isEmpty() ? "LOADING THE PLUGINS ..."
                          : rows.isEmpty()           ? "NO PLUGINS TO SHOW"
+                         : section == Section::tools && tab == Tab::all && search.isEmpty() ? "NO TOOLS IN THE LIST YET"
                          : tab == Tab::installed    ? "NOTHING INSTALLED YET"
                          : tab == Tab::updates      ? "EVERYTHING IS UP TO DATE"
                                                     : "NOTHING FOUND";
@@ -993,7 +1060,7 @@ void MainComponent::paint (juce::Graphics& g)
     juce::StringArray parts;
     auto pl = installer->getPlaces();
     for (auto k : pl.kinds())
-        if (k != Kind::clap)
+        if (k != Kind::clap && (k != Kind::app || section == Section::tools))
             parts.add (kindName (k) + "  " + tilde (pl.folderFor (k), options.home));
     g.setColour (muted);
     g.setFont (look.mono (12.0f));
@@ -1007,6 +1074,10 @@ void MainComponent::resized()
     updateAllButton.setBounds (head.removeFromRight (190).withSizeKeepingCentre (190, 38));
     head.removeFromRight (10);
     refreshButton.setBounds (head.removeFromRight (120).withSizeKeepingCentre (120, 38));
+    head.removeFromLeft (340);     // (the logo and the name)
+    auto sec = head.withTrimmedRight (20).withSizeKeepingCentre (juce::jmin (head.getWidth() - 20, 340), 44);
+    sectionPlugins.setBounds (sec.removeFromLeft (sec.getWidth() / 2));
+    sectionTools.setBounds (sec);
 
     auto tabs = r.removeFromTop (54).reduced (12, 8);
     auto right = tabs.removeFromRight (juce::jmin (500, tabs.getWidth() / 2)).withTrimmedRight (8);

@@ -14,7 +14,7 @@ struct Options
     juce::File home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
     juce::File data;                 // the settings folder (installed.json, the pictures, the last list)
     juce::File shot;                 // --shot: a picture of the window into this file, then quit (for the website/tests)
-    juce::String shotTab;            // --tab all|installed|updates for the picture
+    juce::String shotTab;            // --tab [tools-]all|installed|updates for the picture
     juce::String autoInstall;        // --install ID,ID: install these at the start (with --shot: for the tests)
 };
 
@@ -33,6 +33,7 @@ public:
     void installPlugin (const juce::String& id);
     void removePlugin (const juce::String& id);
     void stopPlugin (const juce::String& id);
+    void startPlugin (const juce::String& id);
     const Catalog& getCatalog() const { return catalog; }
     juce::Image imageFor (const juce::String& url);
 
@@ -41,6 +42,10 @@ public:
 private:
     enum class Tab { all, installed, updates };
     enum class Sort { newest, downloads, name };
+    enum class Section { plugins, tools };
+    Section section = Section::plugins;
+    void setSection (Section);
+    juce::TextButton sectionPlugins { "PLUGINS" }, sectionTools { "SWTD AUDIO" };
 
     void timerCallback() override;
     void loadCatalog();

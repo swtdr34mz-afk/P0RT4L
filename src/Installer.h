@@ -13,24 +13,29 @@
 
 namespace p0rt4l
 {
-enum class Kind { vst3, au, lv2, clap };
+enum class Kind { vst3, au, lv2, clap, app };   // app: the SWTD AUDIO tools' own programs
 juce::String kindName (Kind);
 
 struct Places
 {
     juce::File vst3, au, lv2, clap;     // where P0RT4L installs (au only on the Mac, lv2 only on Linux)
+    juce::File apps;                    // the tools' programs: Windows %LOCALAPPDATA%\Programs\SWTD AUDIO, Mac ~/Applications,
+                                        // Linux ~/.local/opt/swtd-audio (with a menu entry in ~/.local/share/applications)
+    juce::File menuEntries;             // (Linux) where the .desktop files go
     juce::Array<juce::File> alsoLook;   // the system-wide folders: only looked at, to find copies put there by hand
 
     // this computer's folders; home is the user's home folder (a made-up one in the tests)
     static Places defaults (const juce::File& home);
     juce::File folderFor (Kind) const;
-    juce::Array<Kind> kinds() const;    // the formats this system uses
+    juce::Array<Kind> kinds() const;    // the formats this system uses, and app
+    juce::Array<Kind> pluginKinds() const;   // the same without app
 };
 
 struct Installed
 {
     juce::String version;       // empty: installed, but which version is not known
-    juce::StringArray paths;    // every bundle of it
+    juce::StringArray paths;    // every bundle of it (and a tool's program folder and menu entry)
+    juce::String launch;        // a tool's program, to start it (empty: none)
     bool byHub = false;         // in installed.json
     bool any() const { return ! paths.isEmpty(); }
 };
