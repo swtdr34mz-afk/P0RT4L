@@ -123,7 +123,13 @@ int main()
     CHECK (compareVersions ("v1.0.1", "1.0.1") == 0);
     CHECK (compareVersions ("1.0", "1.0.0") == 0);
     CHECK (compareVersions ("0.9", "1.0.0") < 0);
-    CHECK (normalise (juce::String::fromUTF8 ("MF FRANZB\xc3\x84R")) == "MFFRANZBAR");
+    {
+        auto n = normalise (juce::String::fromUTF8 ("MF FRANZB\xc3\x84R"));
+        CHECK (n == "MFFRANZBAR");
+        if (n != "MFFRANZBAR")
+            std::cout << "  normalise gave " << n << std::endl;
+        CHECK (normalise (juce::String::fromUTF8 ("Franzb\xc3\xa4r")) == "FRANZBAR");
+    }
     CHECK (normalise ("PROBLEM-12") == normalise ("PROBLEM 12"));
 
     // a list that is no list

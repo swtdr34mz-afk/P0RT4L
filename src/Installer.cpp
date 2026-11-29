@@ -79,14 +79,18 @@ juce::Array<Kind> Places::kinds() const
 //======================================================================================================================
 juce::String normalise (const juce::String& name)
 {
+    // letters and digits only, upper case, the umlauts as plain letters (FRANZB\u00c4R -> FRANZBAR)
     juce::String out;
-    for (auto c : name.toUpperCase())
+    for (auto p = name.getCharPointer(); ! p.isEmpty();)
     {
-        if (c == L'Ä') c = 'A';
-        else if (c == L'Ö') c = 'O';
-        else if (c == L'Ü') c = 'U';
-        if (juce::CharacterFunctions::isLetterOrDigit (c) && c < 128)
-            out << juce::String::charToString (c);
+        auto c = (juce::uint32) p.getAndAdvance();
+        if (c == 0xc4 || c == 0xe4) c = 'A';
+        else if (c == 0xd6 || c == 0xf6) c = 'O';
+        else if (c == 0xdc || c == 0xfc) c = 'U';
+        if (c >= 'a' && c <= 'z')
+            c = c - 'a' + 'A';
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+            out << (char) c;
     }
     return out;
 }
