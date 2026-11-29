@@ -40,6 +40,7 @@ public:
 
 private:
     enum class Tab { all, installed, updates };
+    enum class Sort { newest, downloads, name };
 
     void timerCallback() override;
     void loadCatalog();
@@ -64,6 +65,9 @@ private:
     juce::TextButton refreshButton { "REFRESH" }, updateAllButton { "UPDATE ALL" };
     juce::TextButton tabAll { "ALL" }, tabInstalled { "INSTALLED" }, tabUpdates { "UPDATES" };
     juce::TextEditor search;
+    juce::TextButton sortButton;
+    Sort sort = Sort::newest;
+    void setSort (Sort);
     juce::TextButton bannerButton, foldersButton { "FOLDERS" }, openButton { "OPEN FOLDER" };
     juce::String bannerText;
     juce::Colour bannerColour;

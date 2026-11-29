@@ -4,6 +4,10 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.0.1
+- SORT next to the search: NEWEST (the newest releases at the top, like on the website), MOST DOWNLOADED or A - Z. P0RT4L remembers the choice.
+- Each plugin shows how often it was downloaded.
+
 ## 1.0.0
 The first P0RT4L: one window for all the swtdr34mz plugins.
 - Every plugin from the website with its picture, its text and its newest version.
