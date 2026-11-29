@@ -1,0 +1,137 @@
+# Builds P0RT4L for Windows, the Mac (Apple Silicon and Intel in one app) and Linux on every push, and runs the
+# installer tests on all three. The downloads are under the run's "Artifacts"; a tag v* (or a release published on
+# GitHub) also puts them in its release, with the version in the file names.
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+  release:                               # a release published on GitHub (its tag v*): the files added to it
+    types: [published]
+
+permissions:
+  contents: write
+
+env:
+  # what JUCE needs to build a window on Linux, and libcurl's headers for the downloads (libcurl itself is loaded
+  # when the app runs: it is on every desktop Linux)
+  LINUX_DEPS: >-
+    libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxcomposite-dev libxrender-dev
+    libfreetype-dev libfontconfig1-dev libcurl4-openssl-dev xvfb
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: Windows
+          - os: macos-15-intel
+            name: macOS
+          - os: ubuntu-22.04
+            name: Linux
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_DEPS
+
+      - name: configure
+        shell: bash
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: build
+        shell: bash
+        run: cmake --build build --config Release --parallel 4
+
+      - name: installer tests
+        # a made-up plugin in zips and .tar.gz like the real releases: installed, found, updated, found without
+        # installed.json, renamed, stopped, removed - in a made-up home folder
+        shell: bash
+        run: |
+          t=$(find build -type f \( -name P0RT4LTests -o -name P0RT4LTests.exe \) | head -1)
+          echo "$t"
+          "$t"
+
+      - name: the version
+        id: v
+        shell: bash
+        run: echo "v=$(tr -d ' \r\n' < VERSION)" >> "$GITHUB_OUTPUT"
+
+      - name: package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = "${{ steps.v.outputs.v }}"
+          $o = "P0RT4L-Windows"
+          New-Item -ItemType Directory -Force $o | Out-Null
+          Copy-Item "build/P0RT4L_artefacts/Release/P0RT4L.exe" $o/
+          Copy-Item README.md $o/
+          Compress-Archive -Path $o -DestinationPath "P0RT4L-$v-Windows.zip"
+
+      - name: package (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          v="${{ steps.v.outputs.v }}"
+          app="build/P0RT4L_artefacts/Release/P0RT4L.app"
+          codesign --force --deep -s - "$app"
+          lipo -info "$app/Contents/MacOS/P0RT4L"
+          ditto -c -k --sequesterRsrc --keepParent "$app" "P0RT4L-$v-macOS.zip"
+
+      - name: a picture of the window (Linux)
+        # the app with a made-up list, so a broken window shows up here (and the picture is under Artifacts)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p shot && cp res/logo.png shot/pic.png
+          cat > shot/hub.json <<EOF
+          {"format":1,"hub":{"version":"${{ steps.v.outputs.v }}","files":{}},"plugins":[
+           {"id":"DEMO-1","name":"DEMO ONE","description":"A plugin that is only here for the picture.","image":"$PWD/shot/pic.png","tags":["VST3","LV2","LINUX"],"version":"1.0.0","files":{"linux":{"name":"x.tar.gz","url":"$PWD/shot/none.tar.gz"}}},
+           {"id":"DEMO-2","name":"DEMO TWO","description":"Not for Linux.","image":"","tags":["VST3","WIN"],"version":"2.1.0","files":{}}]}
+          EOF
+          timeout 60 xvfb-run -a -s "-screen 0 1400x1000x24" build/P0RT4L_artefacts/Release/P0RT4L \
+            --catalog "$PWD/shot/hub.json" --home "$PWD/shot/home" --data "$PWD/shot/data" --shot "$PWD/P0RT4L-window.png"
+          test -s P0RT4L-window.png
+
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: P0RT4L-window
+          path: P0RT4L-window.png
+
+      - name: package (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          v="${{ steps.v.outputs.v }}"
+          o=P0RT4L-Linux
+          mkdir -p $o
+          cp build/P0RT4L_artefacts/Release/P0RT4L $o/
+          cp res/icon.png $o/p0rt4l.png
+          cp README.md $o/
+          printf '[Desktop Entry]\nType=Application\nName=P0RT4L\nComment=Install and update the swtdr34mz plugins\nExec=P0RT4L\nIcon=p0rt4l\nCategories=AudioVideo;Audio;\n' > $o/p0rt4l.desktop
+          tar czf "P0RT4L-$v-Linux.tar.gz" $o
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: P0RT4L-${{ matrix.name }}
+          path: |
+            P0RT4L-*-Windows.zip
+            P0RT4L-*-macOS.zip
+            P0RT4L-*-Linux.tar.gz
+
+      - name: release
+        if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'release' || github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            P0RT4L-*-Windows.zip
+            P0RT4L-*-macOS.zip
+            P0RT4L-*-Linux.tar.gz
