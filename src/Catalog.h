@@ -24,6 +24,7 @@ struct PluginInfo
     juce::String date;
     juce::String notes;         // the newest release's notes
     juce::String page;          // the GitHub page
+    int downloads = 0;          // all downloads of all its releases (MPC files not counted)
     juce::StringArray tags;
     std::map<juce::String, FileRef> files;   // "windows" / "mac" / "linux"
 

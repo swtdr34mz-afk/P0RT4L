@@ -172,6 +172,16 @@ public:
             g.setFont (f);
             g.drawText (label, chip, juce::Justification::centred);
         }
+        if (info.downloads > 0)
+        {
+            top.removeFromLeft (12);
+            g.setColour (muted);
+            g.setFont (look.mono (12.5f));
+            auto n = juce::String (info.downloads);
+            for (int i = n.length() - 3; i > 0; i -= 3)
+                n = n.substring (0, i) + "," + n.substring (i);
+            g.drawText (juce::String::fromUTF8 ("\xe2\x86\x93 ") + n, top, juce::Justification::centredLeft);
+        }
 
         // status
         t.removeFromTop (3);
@@ -447,6 +457,26 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
     search.onEscapeKey = [this] { search.clear(); layoutRows(); };
     addAndMakeVisible (search);
 
+    styleButton (sortButton, "ghost");
+    sortButton.setTooltip ("How the list is sorted");
+    sortButton.onClick = [this]
+    {
+        juce::PopupMenu m;
+        m.addItem (1, "NEWEST", true, sort == Sort::newest);
+        m.addItem (2, "MOST DOWNLOADED", true, sort == Sort::downloads);
+        m.addItem (3, "A - Z", true, sort == Sort::name);
+        juce::Component::SafePointer<MainComponent> safe (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&sortButton).withMinimumWidth (sortButton.getWidth()),
+                         [safe] (int r)
+                         {
+                             if (safe != nullptr && r > 0)
+                                 safe->setSort (r == 2 ? Sort::downloads : r == 3 ? Sort::name : Sort::newest);
+                         });
+    };
+    addAndMakeVisible (sortButton);
+    auto saved = settings.getValue ("sort");
+    setSort (saved == "downloads" ? Sort::downloads : saved == "name" ? Sort::name : Sort::newest);
+
     viewport.setViewedComponent (&listHolder, false);
     viewport.setScrollBarsShown (true, false);
     viewport.setSingleStepSizes (0, 40);
@@ -600,14 +630,9 @@ void MainComponent::rebuildRows()
     for (auto* r : rows)
         old[r->info.id] = r;
 
-    // the website's order, but what has no download for this system at the end
     std::vector<const PluginInfo*> order;
     for (auto& p : catalog.plugins)
-        if (! p.fileFor (thisSystem()).isEmpty())
-            order.push_back (&p);
-    for (auto& p : catalog.plugins)
-        if (p.fileFor (thisSystem()).isEmpty())
-            order.push_back (&p);
+        order.push_back (&p);
 
     juce::OwnedArray<PluginRow> fresh;
     for (auto* pp : order)
@@ -663,7 +688,28 @@ void MainComponent::layoutRows()
     int y = 0;
     const int h = 176, gap = 12;
     auto q = search.getText().trim();
-    for (auto* r : rows)
+
+    // the order: NEWEST (the newest release first), MOST DOWNLOADED or A-Z; what has no download for this
+    // system always at the end
+    std::vector<PluginRow*> sorted (rows.begin(), rows.end());
+    auto when = [] (const PluginRow* r)
+    {
+        return r->info.date.isEmpty() ? (juce::int64) 0 : juce::Time::fromISO8601 (r->info.date).toMilliseconds();
+    };
+    std::stable_sort (sorted.begin(), sorted.end(), [this, &when] (const PluginRow* a, const PluginRow* b)
+    {
+        if (a->canInstall() != b->canInstall())
+            return a->canInstall();
+        switch (sort)
+        {
+            case Sort::downloads: if (a->info.downloads != b->info.downloads) return a->info.downloads > b->info.downloads; break;
+            case Sort::name:      return a->info.name.compareNatural (b->info.name) < 0;
+            case Sort::newest:    break;
+        }
+        return when (a) > when (b);
+    });
+
+    for (auto* r : sorted)
     {
         bool show = r->matches (q);
         if (tab == Tab::installed)
@@ -679,6 +725,15 @@ void MainComponent::layoutRows()
     }
     listHolder.setSize (w, juce::jmax (y, 1));
     repaint();
+}
+
+void MainComponent::setSort (Sort s)
+{
+    sort = s;
+    sortButton.setButtonText (juce::String ("SORT: ") + (s == Sort::downloads ? "MOST DOWNLOADED" : s == Sort::name ? "A - Z" : "NEWEST"));
+    settings.setValue ("sort", s == Sort::downloads ? "downloads" : s == Sort::name ? "name" : "newest");
+    layoutRows();
+    viewport.setViewPosition (0, 0);
 }
 
 //======================================================================================================================
@@ -954,10 +1009,12 @@ void MainComponent::resized()
     refreshButton.setBounds (head.removeFromRight (120).withSizeKeepingCentre (120, 38));
 
     auto tabs = r.removeFromTop (54).reduced (12, 8);
-    search.setBounds (tabs.removeFromRight (juce::jmin (280, tabs.getWidth() / 3)).withTrimmedRight (8).withSizeKeepingCentre (
-        juce::jmin (272, tabs.getWidth() / 3 - 8), 34));
+    auto right = tabs.removeFromRight (juce::jmin (500, tabs.getWidth() / 2)).withTrimmedRight (8);
+    sortButton.setBounds (right.removeFromRight (210).withSizeKeepingCentre (210, 34));
+    right.removeFromRight (10);
+    search.setBounds (right.withSizeKeepingCentre (right.getWidth(), 34));
     for (auto* t : { &tabAll, &tabInstalled, &tabUpdates })
-        t->setBounds (tabs.removeFromLeft (150));
+        t->setBounds (tabs.removeFromLeft (juce::jmin (150, tabs.getWidth() / 3)));
     tabsBottom = 88 + 54;
 
     footArea = r.removeFromBottom (48);

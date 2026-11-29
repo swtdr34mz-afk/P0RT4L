@@ -91,6 +91,7 @@ bool Catalog::parse (const juce::String& json, juce::String& error)
             info.date = p.getProperty ("date", {}).toString();
             info.notes = p.getProperty ("notes", {}).toString();
             info.page = p.getProperty ("page", {}).toString();
+            info.downloads = (int) p.getProperty ("downloads", 0);
             if (auto* tags = p.getProperty ("tags", {}).getArray())
                 for (auto& t : *tags)
                     info.tags.add (t.toString());
