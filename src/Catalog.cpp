@@ -77,27 +77,35 @@ bool Catalog::parse (const juce::String& json, juce::String& error)
     hubFile = readFiles (hub.getProperty ("files", {}))[thisSystem()];
 
     plugins.clear();
-    if (auto* list = root.getProperty ("plugins", {}).getArray())
-        for (auto& p : *list)
-        {
-            PluginInfo info;
-            info.id = p.getProperty ("id", {}).toString();
-            if (info.id.isEmpty())
-                continue;
-            info.name = p.getProperty ("name", info.id).toString();
-            info.description = p.getProperty ("description", {}).toString();
-            info.image = p.getProperty ("image", {}).toString();
-            info.version = p.getProperty ("version", {}).toString().trimCharactersAtStart ("vV");
-            info.date = p.getProperty ("date", {}).toString();
-            info.notes = p.getProperty ("notes", {}).toString();
-            info.page = p.getProperty ("page", {}).toString();
-            info.downloads = (int) p.getProperty ("downloads", 0);
-            if (auto* tags = p.getProperty ("tags", {}).getArray())
-                for (auto& t : *tags)
-                    info.tags.add (t.toString());
-            info.files = readFiles (p.getProperty ("files", {}));
-            plugins.push_back (std::move (info));
-        }
+    auto readList = [this] (const juce::var& list, const juce::String& defaultKind)
+    {
+        if (auto* arr = list.getArray())
+            for (auto& p : *arr)
+            {
+                PluginInfo info;
+                info.id = p.getProperty ("id", {}).toString();
+                if (info.id.isEmpty())
+                    continue;
+                info.name = p.getProperty ("name", info.id).toString();
+                info.description = p.getProperty ("description", {}).toString();
+                info.image = p.getProperty ("image", {}).toString();
+                info.version = p.getProperty ("version", {}).toString().trimCharactersAtStart ("vV");
+                info.date = p.getProperty ("date", {}).toString();
+                info.notes = p.getProperty ("notes", {}).toString();
+                info.page = p.getProperty ("page", {}).toString();
+                info.downloads = (int) p.getProperty ("downloads", 0);
+                info.kind = p.getProperty ("kind", defaultKind).toString();
+                info.subtitle = p.getProperty ("subtitle", {}).toString();
+                info.openUrl = p.getProperty ("open", {}).toString();
+                if (auto* tags = p.getProperty ("tags", {}).getArray())
+                    for (auto& t : *tags)
+                        info.tags.add (t.toString());
+                info.files = readFiles (p.getProperty ("files", {}));
+                plugins.push_back (std::move (info));
+            }
+    };
+    readList (root.getProperty ("plugins", {}), "plugin");
+    readList (root.getProperty ("tools", {}), "app");
 
     if (plugins.empty())
     {

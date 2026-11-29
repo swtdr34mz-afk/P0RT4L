@@ -4,6 +4,12 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.1.0
+- **SWTD AUDIO**: next to PLUGINS at the top, all the SWTD AUDIO tools: BR41NROD, V0LN4, SL1D3, SYNC0P, R3W1ND, T0X1C and W1R3D. New tools on the SWTD AUDIO page show up here by themselves.
+- The tools' programs are installed too (Windows `%LOCALAPPDATA%\Programs\SWTD AUDIO`, Mac `~/Applications`, Linux `~/.local/opt/swtd-audio` with an entry in the applications menu), and START opens them right from P0RT4L. Tools that are also plugins (V0LN4, T0X1C) get both.
+- W1R3D runs in the browser: OPEN opens it.
+- The programs' folder can be changed under FOLDERS (APPS).
+
 ## 1.0.1
 - SORT next to the search: NEWEST (the newest releases at the top, like on the website), MOST DOWNLOADED or A - Z. P0RT4L remembers the choice.
 - Each plugin shows how often it was downloaded.

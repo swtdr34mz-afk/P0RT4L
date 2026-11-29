@@ -83,7 +83,7 @@ void Look::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce:
     auto accent = kind == "danger" ? bad : cyan;
     auto alpha = b.isEnabled() ? 1.0f : 0.35f;
 
-    if (kind == "tab")
+    if (kind == "tab" || kind == "section")
     {
         if (over)
         {
@@ -109,8 +109,10 @@ void Look::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce:
     g.drawRect (r, 1.0f);
 }
 
-juce::Font Look::getTextButtonFont (juce::TextButton&, int h)
+juce::Font Look::getTextButtonFont (juce::TextButton& b, int h)
 {
+    if (b.getProperties()["kind"].toString() == "section")
+        return mono (16.0f, 2).withExtraKerningFactor (0.12f);
     return mono (juce::jmin (14.0f, (float) h * 0.42f), 1).withExtraKerningFactor (0.08f);
 }
 
@@ -119,18 +121,18 @@ void Look::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool over, bo
     using namespace colours;
     auto kind = b.getProperties()["kind"].toString();
     auto on = b.getToggleState();
-    juce::Colour c = (kind == "solid" || (on && kind != "tab")) ? bg : kind == "danger" ? bad : cyan;
-    if (kind == "tab")
+    juce::Colour c = (kind == "solid" || (on && kind != "tab" && kind != "section")) ? bg : kind == "danger" ? bad : cyan;
+    if (kind == "tab" || kind == "section")
         c = on ? cyan : (over ? text : muted);
     if (! b.isEnabled())
         c = c.withAlpha (0.4f);
     g.setColour (c);
     g.setFont (getTextButtonFont (b, b.getHeight()));
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (8, 2), juce::Justification::centred, 1, 0.8f);
-    if (kind == "tab" && on)
+    if ((kind == "tab" || kind == "section") && on)
     {
         g.setColour (cyan);
-        g.fillRect (b.getLocalBounds().removeFromBottom (2).reduced (8, 0));
+        g.fillRect (b.getLocalBounds().removeFromBottom (kind == "section" ? 3 : 2).reduced (8, 0));
     }
 }
 

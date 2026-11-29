@@ -1,4 +1,7 @@
 #include "Installer.h"
+#if ! JUCE_WINDOWS
+ #include <unistd.h>
+#endif
 
 namespace p0rt4l
 {
@@ -10,6 +13,7 @@ juce::String kindName (Kind k)
         case Kind::au:   return "AU";
         case Kind::lv2:  return "LV2";
         case Kind::clap: return "CLAP";
+        case Kind::app:  return "APPS";
     }
     return {};
 }
@@ -22,6 +26,12 @@ static juce::String extensionOf (Kind k)
         case Kind::au:   return ".component";
         case Kind::lv2:  return ".lv2";
         case Kind::clap: return ".clap";
+        case Kind::app:
+           #if JUCE_MAC
+            return ".app";
+           #else
+            return {};
+           #endif
     }
     return {};
 }
@@ -38,19 +48,23 @@ Places Places::defaults (const juce::File& home)
     p.clap = local.getChildFile ("Programs/Common/CLAP");
     auto common = juce::File::getSpecialLocation (juce::File::globalApplicationsDirectory).getChildFile ("Common Files");
     p.alsoLook = { common.getChildFile ("VST3"), common.getChildFile ("CLAP") };
+    p.apps = local.getChildFile ("Programs/SWTD AUDIO");
    #elif JUCE_MAC
     auto plugins = home.getChildFile ("Library/Audio/Plug-Ins");
     p.vst3 = plugins.getChildFile ("VST3");
     p.au = plugins.getChildFile ("Components");
     p.clap = plugins.getChildFile ("CLAP");
     p.alsoLook = { juce::File ("/Library/Audio/Plug-Ins/VST3"), juce::File ("/Library/Audio/Plug-Ins/Components"),
-                   juce::File ("/Library/Audio/Plug-Ins/CLAP") };
+                   juce::File ("/Library/Audio/Plug-Ins/CLAP"), juce::File ("/Applications") };
+    p.apps = home.getChildFile ("Applications");
    #else
     p.vst3 = home.getChildFile (".vst3");
     p.lv2 = home.getChildFile (".lv2");
     p.clap = home.getChildFile (".clap");
     p.alsoLook = { juce::File ("/usr/lib/vst3"), juce::File ("/usr/local/lib/vst3"), juce::File ("/usr/lib/lv2"),
                    juce::File ("/usr/local/lib/lv2"), juce::File ("/usr/lib/clap") };
+    p.apps = home.getChildFile (".local/opt/swtd-audio");
+    p.menuEntries = home.getChildFile (".local/share/applications");
    #endif
     return p;
 }
@@ -63,11 +77,20 @@ juce::File Places::folderFor (Kind k) const
         case Kind::au:   return au;
         case Kind::lv2:  return lv2;
         case Kind::clap: return clap;
+        case Kind::app:  return apps;
     }
     return {};
 }
 
 juce::Array<Kind> Places::kinds() const
+{
+    auto k = pluginKinds();
+    if (apps != juce::File())
+        k.add (Kind::app);
+    return k;
+}
+
+juce::Array<Kind> Places::pluginKinds() const
 {
     juce::Array<Kind> k;
     for (auto kind : { Kind::vst3, Kind::au, Kind::lv2, Kind::clap })
@@ -135,7 +158,7 @@ static juce::String metaText (const juce::File& bundle)
 bool isOurBundle (const juce::File& bundle)
 {
     auto t = metaText (bundle);
-    return t.containsIgnoreCase ("swtdr34mz");
+    return t.containsIgnoreCase ("swtdr34mz") || t.containsIgnoreCase ("swtdaudio") || t.containsIgnoreCase ("SWTD AUDIO");
 }
 
 juce::String bundleVersion (const juce::File& bundle)
@@ -192,7 +215,8 @@ juce::Array<juce::File> Installer::lookIn (Kind k) const
         dirs.add (mine);
     auto ext = extensionOf (k);
     for (auto& d : places.alsoLook)
-        if (d.getFileName().equalsIgnoreCase (ext.substring (1)) || (k == Kind::au && d.getFileName() == "Components"))
+        if (d.getFileName().equalsIgnoreCase (ext.substring (1)) || (k == Kind::au && d.getFileName() == "Components")
+            || (k == Kind::app && d.getFileName() == "Applications"))
             dirs.addIfNotAlreadyThere (d);
     return dirs;
 }
@@ -212,11 +236,17 @@ Installed Installer::find (const PluginInfo& p) const
     {
         result.byHub = true;
         result.version = entry.getProperty ("version", {}).toString();
+        auto launch = entry.getProperty ("launch", {}).toString();
+        if (launch.isNotEmpty() && juce::File (launch).exists())
+            result.launch = launch;
     }
 
     // and what is in the folders under one of its names - put there by hand, or by an older P0RT4L
     auto names = namesOf (p);
     for (auto k : places.kinds())
+    {
+        if (extensionOf (k).isEmpty() || (k == Kind::app && ! p.isTool()))
+            continue;     // (programs are only found by name on the Mac, and only for the tools)
         for (auto& dir : lookIn (k))
             for (auto& f : dir.findChildFiles (juce::File::findFilesAndDirectories, false, "*" + extensionOf (k)))
                 if (names.contains (normalise (f.getFileNameWithoutExtension())) && ! result.paths.contains (f.getFullPathName())
@@ -225,7 +255,10 @@ Installed Installer::find (const PluginInfo& p) const
                     result.paths.add (f.getFullPathName());
                     if (result.version.isEmpty())
                         result.version = bundleVersion (f);
+                    if (k == Kind::app && result.launch.isEmpty())
+                        result.launch = f.getFullPathName();
                 }
+    }
     return result;
 }
 
@@ -323,7 +356,7 @@ static void findBundles (const juce::File& dir, const juce::Array<Kind>& kinds, 
             continue;
         bool isBundle = false;
         for (auto k : kinds)
-            if (f.getFileName().endsWithIgnoreCase (extensionOf (k)))
+            if (extensionOf (k).isNotEmpty() && f.getFileName().endsWithIgnoreCase (extensionOf (k)))
             {
                 found.add ({ k, f });
                 isBundle = true;
@@ -355,6 +388,32 @@ static bool canWriteIn (const juce::File& dir)
         return false;
     probe.deleteFile();
     return true;
+}
+
+// a tool's program in what came out of the archive: Windows its .exe, Linux an executable file (the one named like the
+// tool first); not inside the plugins' bundles (they are gone by then)
+static juce::File findProgram (const juce::File& dir, const juce::String& name)
+{
+    juce::Array<juce::File> found;
+    for (auto& f : dir.findChildFiles (juce::File::findFiles, true))
+    {
+        if (f.getFullPathName().contains ("__MACOSX"))
+            continue;
+       #if JUCE_WINDOWS
+        if (f.hasFileExtension (".exe"))
+            found.add (f);
+       #else
+        auto ext = f.getFileExtension().toLowerCase();
+        if (ext.isNotEmpty() && ext != ".x86_64" && ext != ".bin")
+            continue;     // (README.md, .so, .png ...: not the program)
+        if (::access (f.getFullPathName().toRawUTF8(), X_OK) == 0 || normalise (f.getFileNameWithoutExtension()) == normalise (name))
+            found.add (f);
+       #endif
+    }
+    for (auto& f : found)
+        if (normalise (f.getFileNameWithoutExtension()) == normalise (name))
+            return f;
+    return found.isEmpty() ? juce::File() : found[0];
 }
 
 static juce::String inUseHint()
@@ -408,9 +467,10 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     if (r.failed())
         return juce::Result::fail ("Could not unpack the download: " + r.getErrorMessage());
 
+    // the plugins' bundles (and on the Mac a tool's .app); a plugin's own standalone app is left out
     juce::Array<std::pair<Kind, juce::File>> bundles;
-    findBundles (unpacked, pl.kinds(), bundles);
-    if (bundles.isEmpty())
+    findBundles (unpacked, p.isTool() ? pl.kinds() : pl.pluginKinds(), bundles);
+    if (bundles.isEmpty() && ! p.isTool())
         return juce::Result::fail ("There is no plugin for this system in the download.");
 
     if (! progress (0.92, "Installing"))
@@ -434,6 +494,58 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
        #endif
         installed.add (target.getFullPathName());
     }
+    // a tool's program on Windows and Linux: its folder (what is left of the download's folder once the plugins are
+    // out) goes into the programs folder; on Linux with an entry in the applications menu
+    juce::String launch;
+   #if JUCE_MAC
+    for (auto& [kind, bundle] : bundles)
+        if (kind == Kind::app && launch.isEmpty())
+            launch = pl.apps.getChildFile (bundle.getFileName()).getFullPathName();
+   #else
+    if (p.isTool())
+    {
+        auto program = findProgram (unpacked, p.name);
+        if (program.existsAsFile())
+        {
+            auto dest = pl.apps;
+            if (! dest.createDirectory() || ! canWriteIn (dest))
+                return juce::Result::fail ("P0RT4L may not write into " + dest.getFullPathName() + ". Choose another folder under FOLDERS.");
+            auto target = dest.getChildFile (juce::File::createLegalFileName (p.name));
+            if (target.exists() && ! target.deleteRecursively())
+                return juce::Result::fail ("The old " + p.name + " could not be replaced. Is it still open? Close it and try again.");
+            auto from = program.getParentDirectory();
+            bool ok = from == unpacked ? (target.createDirectory() && [&]
+                                         {
+                                             for (auto& c : from.findChildFiles (juce::File::findFilesAndDirectories, false))
+                                                 if (! moveOrCopy (c, target.getChildFile (c.getFileName())))
+                                                     return false;
+                                             return true;
+                                         }())
+                                       : moveOrCopy (from, target);
+            if (! ok)
+                return juce::Result::fail ("Could not put " + p.name + " into " + dest.getFullPathName() + ".");
+            auto exe = target.getChildFile (program.getFileName());
+            installed.add (target.getFullPathName());
+            launch = exe.getFullPathName();
+           #if JUCE_LINUX || JUCE_BSD
+            exe.setExecutePermission (true);
+            if (pl.menuEntries != juce::File() && pl.menuEntries.createDirectory())
+            {
+                auto icons = target.findChildFiles (juce::File::findFiles, true, "*.png");
+                auto entry = pl.menuEntries.getChildFile ("swtd-" + juce::File::createLegalFileName (p.id).toLowerCase() + ".desktop");
+                entry.replaceWithText ("[Desktop Entry]\nType=Application\nName=" + p.name + "\nComment=" + p.subtitle
+                                       + "\nExec=\"" + exe.getFullPathName() + "\"\n"
+                                       + (icons.isEmpty() ? juce::String() : "Icon=" + icons[0].getFullPathName() + "\n")
+                                       + "Categories=AudioVideo;Audio;\nTerminal=false\n");
+                installed.add (entry.getFullPathName());
+            }
+           #endif
+        }
+    }
+   #endif
+    if (installed.isEmpty())
+        return juce::Result::fail ("There is nothing for this system in the download.");
+
    #if JUCE_MAC
     if (newAu)   // so Logic and GarageBand see the new AU right away
         runTool ({ "/usr/bin/killall", "-9", "AudioComponentRegistrar" });
@@ -456,6 +568,8 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
         for (auto& s : installed)
             paths.add (s);
         e->setProperty ("paths", paths);
+        if (launch.isNotEmpty())
+            e->setProperty ("launch", launch);
         m.getDynamicObject()->setProperty (p.id, juce::var (e));
         saveManifest (m);
     }

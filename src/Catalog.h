@@ -25,6 +25,11 @@ struct PluginInfo
     juce::String notes;         // the newest release's notes
     juce::String page;          // the GitHub page
     int downloads = 0;          // all downloads of all its releases (MPC files not counted)
+    juce::String kind = "plugin";  // "plugin" (a synth or drum machine), "app" (an SWTD AUDIO tool), "web" (runs in the browser)
+    juce::String subtitle;      // (the tools) one line under the name
+    juce::String openUrl;       // (web) the page to open
+    bool isTool() const { return kind != "plugin"; }
+    bool isWeb() const { return kind == "web"; }
     juce::StringArray tags;
     std::map<juce::String, FileRef> files;   // "windows" / "mac" / "linux"
 
@@ -35,7 +40,7 @@ struct Catalog
 {
     juce::String hubVersion, hubPage;
     FileRef hubFile;
-    std::vector<PluginInfo> plugins;
+    std::vector<PluginInfo> plugins;   // the plugins first, then the SWTD AUDIO tools (kind app / web)
 
     static constexpr const char* defaultUrl = "https://swtdr34mz-afk.github.io/hub.json";
 
