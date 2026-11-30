@@ -577,6 +577,50 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     return juce::Result::ok();
 }
 
+bool Installer::needsAdmin (const juce::StringArray& paths)
+{
+    for (auto& path : paths)
+    {
+        juce::File f (path);
+        if (f.exists() && ! canWriteIn (f.getParentDirectory()))
+            return true;
+    }
+    return false;
+}
+
+// the system's own way to delete with the administrator's permission; the paths are bundles in the plugin folders
+static juce::Result deleteWithPermission (const juce::StringArray& paths, const juce::String& name)
+{
+    juce::ignoreUnused (name);   // (only the Mac's window names it)
+   #if JUCE_WINDOWS
+    // an elevated PowerShell (the UAC question) deletes them; the command goes in encoded, so no quoting can break it
+    juce::StringArray quoted;
+    for (auto& p : paths)
+        quoted.add ("'" + p.replace ("'", "''") + "'");
+    auto inner = "$ErrorActionPreference='Stop'; Remove-Item -LiteralPath " + quoted.joinIntoString (",") + " -Recurse -Force";
+    auto utf16 = inner.toUTF16();
+    auto bytes = juce::CharPointer_UTF16::getBytesRequiredFor (inner.getCharPointer());
+    auto encoded = juce::Base64::toBase64 (utf16.getAddress(), bytes);
+    return runTool ({ "powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                      "$p = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -WindowStyle Hidden "
+                      "-ArgumentList '-NoProfile','-NonInteractive','-EncodedCommand','" + encoded + "'; exit $p.ExitCode" },
+                    300000);
+   #elif JUCE_MAC
+    // the Mac's password window (AppleScript's "with administrator privileges")
+    auto lit = [] (const juce::String& t) { return "\"" + t.replace ("\\", "\\\\").replace ("\"", "\\\"") + "\""; };
+    juce::String cmd = lit ("/bin/rm -rf");
+    for (auto& p : paths)
+        cmd << " & \" \" & quoted form of " << lit (p);
+    auto script = "do shell script " + cmd + " with prompt " + lit ("P0RT4L wants to remove " + name + " from a folder for all users.")
+                  + " with administrator privileges";
+    return runTool ({ "/usr/bin/osascript", "-e", script }, 300000);
+   #else
+    juce::StringArray args { "pkexec", "/bin/rm", "-rf", "--" };
+    args.addArray (paths);
+    return runTool (args, 300000);
+   #endif
+}
+
 juce::Result Installer::remove (const PluginInfo& p)
 {
     auto found = find (p);
@@ -584,9 +628,40 @@ juce::Result Installer::remove (const PluginInfo& p)
     for (auto& path : found.paths)
     {
         juce::File f (path);
-        if (f.exists() && ! f.deleteRecursively())
+        if (! f.exists())
+            continue;
+        // (in a folder it may not change, not even tried: that would empty the bundle and leave its shell behind)
+        if (! canWriteIn (f.getParentDirectory()) || ! f.deleteRecursively())
             stuck.add (f.getFullPathName());
     }
+
+    // what is left in a folder it may not change: with the administrator's permission - but only bundles of ours that
+    // lie right in one of the plugin or program folders it looks in (never anything else)
+    juce::StringArray locked;
+    for (auto& path : stuck)
+    {
+        juce::File f (path);
+        if (canWriteIn (f.getParentDirectory()))
+            continue;
+        bool inPlace = false;
+        for (auto k : places.kinds())
+            for (auto& dir : lookIn (k))
+                if (f.getParentDirectory() == dir && extensionOf (k).isNotEmpty() && f.getFileName().endsWithIgnoreCase (extensionOf (k)))
+                    inPlace = true;
+        if (inPlace)
+            locked.add (path);
+    }
+    juce::String adminError;
+    if (! locked.isEmpty())
+    {
+        auto r = deleteAsAdmin ? deleteAsAdmin (locked, p.name) : deleteWithPermission (locked, p.name);
+        if (r.failed())
+            adminError = r.getErrorMessage();
+        for (auto& path : locked)
+            if (! juce::File (path).exists())
+                stuck.removeString (path);
+    }
+
     {
         const juce::ScopedLock sl (lock);
         auto m = loadManifest();
@@ -595,10 +670,12 @@ juce::Result Installer::remove (const PluginInfo& p)
     }
     if (! stuck.isEmpty())
     {
-        auto folder = juce::File (stuck[0]).getParentDirectory();
-        if (! canWriteIn (folder))
-            return juce::Result::fail ("P0RT4L may not change " + folder.getFullPathName() + ". Delete "
-                                       + juce::File (stuck[0]).getFileName() + " there by hand.");
+        auto f = juce::File (stuck[0]);
+        if (! canWriteIn (f.getParentDirectory()))
+            return juce::Result::fail ("Not removed: " + f.getFileName() + " is in " + f.getParentDirectory().getFullPathName()
+                                       + ", a folder for all users, and the permission to change it was not given"
+                                       + (adminError.isNotEmpty() ? " (" + adminError.getLastCharacters (120) + ")" : juce::String())
+                                       + ". Try again and allow it, or delete it there by hand.");
         return juce::Result::fail ("Could not delete " + stuck.joinIntoString (", ") + "." + inUseHint());
     }
     return juce::Result::ok();

@@ -27,6 +27,9 @@ Silicon and Intel) and **Linux**. Part of the SWTD AUDIO series.
 
   Other folders can be chosen under **FOLDERS**. Most DAWs look in these folders by themselves; if yours does not,
   add the folder in its plugin settings. The standalone apps are not installed: the hub is for the DAW.
+- **REMOVE** also finds copies put into the system-wide folders by hand or by a Mac installer "for all users"
+  (`C:\Program Files\Common Files\VST3`, `/Library/Audio/Plug-Ins/...`). Those need an administrator's permission:
+  Windows asks (UAC), the Mac asks for the password, Linux asks through pkexec.
 - Sort by **newest**, **most downloaded** or **A - Z**; tabs for all, installed and updates; a search.
 - Finds plugins you installed by hand, too, and reads their version.
 - Tells you when a new P0RT4L is out. Works offline with the list from last time.
