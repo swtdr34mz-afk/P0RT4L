@@ -4,6 +4,10 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.1.2
+- REMOVE now also removes plugins that were copied into the folders for all users by hand or with a Mac installer (Windows `C:\Program Files\Common Files\VST3`, Mac `/Library/Audio/Plug-Ins`): your computer asks for permission (Windows: "Do you want to allow...", Mac: your password) and then they are gone. Before, P0RT4L could only say "delete it by hand".
+- Removing runs in the background, so the window stays usable while the system asks.
+
 ## 1.1.1
 <!-- no-announce -->
 New: a Mac installer (.pkg). Double-click it and P0RT4L goes into Applications - no Gatekeeper trouble with the app. The first time, macOS asks once: System Settings -> Privacy & Security -> Open Anyway.

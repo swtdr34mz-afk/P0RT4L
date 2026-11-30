@@ -881,7 +881,11 @@ void MainComponent::removePlugin (const juce::String& id)
                                       .withIconType (juce::MessageBoxIconType::NoIcon)
                                       .withTitle ("REMOVE " + name.toUpperCase() + "?")
                                       .withMessage ("This deletes:\n\n" + where.joinIntoString ("\n")
-                                                    + "\n\nProjects that use it will miss it until you install it again.")
+                                                    + "\n\nProjects that use it will miss it until you install it again."
+                                                    + (Installer::needsAdmin (row->installed.paths)
+                                                           ? "\n\nPart of it is in a folder for all users: your computer will ask you "
+                                                             "to allow the change (an administrator's password)."
+                                                           : juce::String()))
                                       .withButton ("REMOVE")
                                       .withButton ("CANCEL")
                                       .withAssociatedComponent (this),
@@ -889,15 +893,32 @@ void MainComponent::removePlugin (const juce::String& id)
                                   {
                                       if (safe == nullptr || result != 1)
                                           return;
+                                      // (in the background: the system may ask for permission and wait for the answer)
                                       for (auto* r : safe->rows)
-                                          if (r->info.id == id)
+                                          if (r->info.id == id && ! r->busy)
                                           {
-                                              auto res = safe->installer->remove (r->info);
-                                              r->setInstalled (safe->installer->find (r->info));
-                                              r->setError (res.failed() ? res.getErrorMessage() : juce::String());
+                                              r->setBusy (true, "Removing");
+                                              auto info = r->info;
+                                              auto* inst = safe->installer.get();
+                                              safe->jobs.addJob ([safe, info, inst]
+                                              {
+                                                  auto res = inst->remove (info);
+                                                  juce::MessageManager::callAsync ([safe, id = info.id, res]
+                                                  {
+                                                      if (safe == nullptr)
+                                                          return;
+                                                      for (auto* rw : safe->rows)
+                                                          if (rw->info.id == id)
+                                                          {
+                                                              rw->setBusy (false);
+                                                              rw->setInstalled (safe->installer->find (rw->info));
+                                                              rw->setError (res.failed() ? res.getErrorMessage() : juce::String());
+                                                          }
+                                                      safe->refreshCounts();
+                                                      safe->layoutRows();
+                                                  });
+                                              });
                                           }
-                                      safe->refreshCounts();
-                                      safe->layoutRows();
                                   });
 }
 
