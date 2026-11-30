@@ -9,6 +9,15 @@ are built into it.
 - **Windows: the plugins now go into `C:\Program Files\Common Files\VST3`**, the folder every DAW looks into. Windows asks once for the rights (the usual "allow this app to make changes" question); after that, P0RT4L installs there without asking.
 - Plugins that P0RT4L 1.0 or 1.1 put into the old folder (`%LOCALAPPDATA%\Programs\Common\VST3`) are moved over by themselves at the first start.
 
+## 1.1.2
+- REMOVE now also removes plugins that were copied into the folders for all users by hand or with a Mac installer (Windows `C:\Program Files\Common Files\VST3`, Mac `/Library/Audio/Plug-Ins`): your computer asks for permission (Windows: "Do you want to allow...", Mac: your password) and then they are gone. Before, P0RT4L could only say "delete it by hand".
+- Removing runs in the background, so the window stays usable while the system asks.
+
+## 1.1.1
+<!-- no-announce -->
+New: a Mac installer (.pkg). Double-click it and P0RT4L goes into Applications - no Gatekeeper trouble with the app. The first time, macOS asks once: System Settings -> Privacy & Security -> Open Anyway.
+Based on the installer Adrian Dantas (github.com/adriandantas) built for HYDRATE - thank you!
+
 ## 1.1.0
 - **SWTD AUDIO**: next to PLUGINS at the top, all the SWTD AUDIO tools: BR41NROD, V0LN4, SL1D3, SYNC0P, R3W1ND, T0X1C and W1R3D. New tools on the SWTD AUDIO page show up here by themselves.
 - The tools' programs are installed too (Windows `%LOCALAPPDATA%\Programs\SWTD AUDIO`, Mac `~/Applications`, Linux `~/.local/opt/swtd-audio` with an entry in the applications menu), and START opens them right from P0RT4L. Tools that are also plugins (V0LN4, T0X1C) get both.

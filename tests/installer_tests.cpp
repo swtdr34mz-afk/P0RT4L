@@ -6,6 +6,7 @@
 #include <iostream>
 #if ! JUCE_WINDOWS
  #include <unistd.h>
+ #include <sys/stat.h>
 #endif
 
 using namespace p0rt4l;
@@ -322,6 +323,56 @@ int main()
         p.files.clear();
         CHECK (installer.install (p, anyProgress).failed());
     }
+
+   #if ! JUCE_WINDOWS
+    // a copy in a system folder P0RT4L may not change (put there by hand, or by a .pkg "for all users"): removed with
+    // the administrator's permission (a stand-in for the system's question here), or a clear message when it is refused
+    {
+        std::cout << "--- system folder" << std::endl;
+        auto a = makeRelease (root, "2.0.0", "TESTSYNTH 1", false);
+        auto p = pluginOf (catalogJson ("2.0.0", a));
+        auto inSystem = system.getChildFile ("TESTSYNTH 1.vst3");
+        makeBundle (system, inSystem.getFileName(), Kind::vst3, "2.0.0");
+        ::chmod (system.getFullPathName().toRawUTF8(), 0555);
+        auto probe = system.getChildFile (".probe");
+        bool locked = ! probe.create();
+        probe.deleteFile();
+        if (! locked)
+            std::cout << "(running as an administrator: the folder cannot be locked, skipped)" << std::endl;
+        else
+        {
+            CHECK (installer.find (p).paths.contains (inSystem.getFullPathName()));
+            CHECK (Installer::needsAdmin (installer.find (p).paths));
+
+            // refused: still there, and the message says why
+            juce::StringArray asked;
+            installer.deleteAsAdmin = [&] (const juce::StringArray& paths, const juce::String&)
+            {
+                asked = paths;
+                return juce::Result::fail ("User canceled.");
+            };
+            auto r = installer.remove (p);
+            CHECK (r.failed() && r.getErrorMessage().contains ("permission"));
+            CHECK (asked == juce::StringArray (inSystem.getFullPathName()));
+            CHECK (inSystem.exists());
+
+            // allowed: gone
+            installer.deleteAsAdmin = [&] (const juce::StringArray& paths, const juce::String&)
+            {
+                ::chmod (system.getFullPathName().toRawUTF8(), 0755);
+                for (auto& path : paths)
+                    juce::File (path).deleteRecursively();
+                ::chmod (system.getFullPathName().toRawUTF8(), 0555);
+                return juce::Result::ok();
+            };
+            CHECK_OK (installer.remove (p));
+            CHECK (! inSystem.exists());
+            CHECK (! installer.find (p).any());
+        }
+        ::chmod (system.getFullPathName().toRawUTF8(), 0755);
+        installer.deleteAsAdmin = nullptr;
+    }
+   #endif
 
     root.deleteRecursively();
     std::cout << checks - failures << " / " << checks << " checks passed" << std::endl;
