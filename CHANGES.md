@@ -4,6 +4,12 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.2.0
+- **Sections:** SYNTHS, DRUMS, FX and SWTD AUDIO at the top, sorted like the website. FX shows up as soon as the first effect is out.
+- **Updates itself:** when a new P0RT4L is out, it downloads it, puts it in place of the old one and starts again by itself. No more downloading and unpacking by hand (from this version on).
+- **Windows: the plugins now go into `C:\Program Files\Common Files\VST3`**, the folder every DAW looks into. Windows asks once for the rights (the usual "allow this app to make changes" question); after that, P0RT4L installs there without asking.
+- Plugins that P0RT4L 1.0 or 1.1 put into the old folder (`%LOCALAPPDATA%\Programs\Common\VST3`) are moved over by themselves at the first start.
+
 ## 1.1.2
 - REMOVE now also removes plugins that were copied into the folders for all users by hand or with a Mac installer (Windows `C:\Program Files\Common Files\VST3`, Mac `/Library/Audio/Plug-Ins`): your computer asks for permission (Windows: "Do you want to allow...", Mac: your password) and then they are gone. Before, P0RT4L could only say "delete it by hand".
 - Removing runs in the background, so the window stays usable while the system asks.

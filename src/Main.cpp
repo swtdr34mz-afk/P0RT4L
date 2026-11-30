@@ -8,6 +8,7 @@
 //   --tab all|installed|updates   (with --shot)
 //   --install ID,ID           install these plugins at the start (the tests)
 #include "MainComponent.h"
+#include "SelfUpdate.h"
 
 namespace p0rt4l
 {
@@ -21,7 +22,7 @@ public:
         content = new MainComponent (options, settings);
         setContentOwned (content, false);
         setResizable (true, true);
-        setResizeLimits (980, 560, 10000, 10000);
+        setResizeLimits (1140, 560, 10000, 10000);
 
         // the size and place from last time
         auto state = settings.getValue ("window");
@@ -62,13 +63,27 @@ class App : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override { return "P0RT4L"; }
     const juce::String getApplicationVersion() override { return P0RT4L_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override { return false; }
+    // (the updated P0RT4L may start while the old one is still quitting)
+    bool moreThanOneInstanceAllowed() override
+    {
+        auto c = getCommandLineParameters();
+        return c.contains ("--updated") || c.contains ("--elevated-");
+    }
 
     void initialise (const juce::String& commandLine) override
     {
         auto args = juce::StringArray::fromTokens (commandLine, true);
         for (auto& a : args)
             a = a.unquoted();
+        args.removeEmptyStrings();
+        if (commandLine.contains ("--elevated-"))
+        {
+            // (Windows: started "as administrator" by the running P0RT4L to copy or delete one plugin; no window)
+            setApplicationReturnValue (elevatedCommand (args).wasOk() ? 0 : 1);
+            quit();
+            return;
+        }
+        cleanUpAfterUpdate();
         auto value = [&args] (const char* name) { auto i = args.indexOf (name); return i >= 0 ? args[i + 1] : juce::String(); };
 
         juce::PropertiesFile::Options po;
@@ -84,6 +99,8 @@ public:
         if (auto s = value ("--shot"); s.isNotEmpty()) o.shot = juce::File::getCurrentWorkingDirectory().getChildFile (s);
         o.shotTab = value ("--tab");
         o.autoInstall = value ("--install");
+        o.args = args;
+        o.updated = args.contains ("--updated");
         if (auto d = value ("--data"); d.isNotEmpty())
             o.data = juce::File::getCurrentWorkingDirectory().getChildFile (d);
         else
@@ -99,6 +116,8 @@ public:
 
     void shutdown() override
     {
+        if (settings == nullptr)
+            return;
         if (window != nullptr)
             window->saveState();
         window.reset();

@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "SelfUpdate.h"
 #include <BinaryData.h>
 
 namespace p0rt4l
@@ -356,8 +357,13 @@ public:
         g.drawText ("WHERE THE PLUGINS GO", 20, 16, getWidth() - 40, 24, juce::Justification::centredLeft);
         g.setColour (muted);
         g.setFont (look.sans (14.0f));
+       #if JUCE_WINDOWS
+        g.drawFittedText ("The folders every DAW looks into. For Program Files, Windows asks once for the rights. "
+                          "APPS: the SWTD AUDIO programs.",
+       #else
         g.drawFittedText ("Your own folders: no admin rights needed. Most DAWs look there by themselves; "
                           "if yours does not, add the folder in its plugin settings. APPS: the SWTD AUDIO programs.",
+       #endif
                           20, 42, getWidth() - 40, 40, juce::Justification::topLeft, 2, 1.0f);
         for (auto* row : rows)
         {
@@ -457,19 +463,27 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
     auto startTab = options.shotTab.endsWith ("installed") ? Tab::installed : options.shotTab.endsWith ("updates") ? Tab::updates : Tab::all;
     setTab (startTab);
 
-    for (auto* b : { &sectionPlugins, &sectionTools })
+    for (auto* b : sectionButtons())
     {
         styleButton (*b, "section");
         addAndMakeVisible (b);
     }
-    sectionPlugins.onClick = [this] { setSection (Section::plugins); };
+    sectionSynths.onClick = [this] { setSection (Section::synths); };
+    sectionDrums.onClick = [this] { setSection (Section::drums); };
+    sectionFx.onClick = [this] { setSection (Section::fx); };
     sectionTools.onClick = [this] { setSection (Section::tools); };
     sectionTools.setTooltip ("The SWTD AUDIO tools: BR41NROD, SL1D3, SYNC0P, R3W1ND and more");
-    section = settings.getValue ("section") == "tools" ? Section::tools : Section::plugins;
+    {
+        auto saved = settings.getValue ("section");
+        section = saved == "tools" ? Section::tools : saved == "drums" ? Section::drums : saved == "fx" ? Section::fx : Section::synths;
+    }
     if (options.shotTab.startsWith ("tools"))
         section = Section::tools;
-    sectionPlugins.setToggleState (section == Section::plugins, juce::dontSendNotification);
-    sectionTools.setToggleState (section == Section::tools, juce::dontSendNotification);
+    else if (options.shotTab.startsWith ("drums"))
+        section = Section::drums;
+    for (auto* b : sectionButtons())
+        b->setToggleState (false, juce::dontSendNotification);
+    sectionButtons()[(int) section]->setToggleState (true, juce::dontSendNotification);
 
     refreshButton.onClick = [this] { loadCatalog(); };
     refreshButton.setTooltip ("Load the list of plugins again");
@@ -625,6 +639,8 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
         if (! fromCache)
             options.data.getChildFile ("hub.json").replaceWithText (json);
         rebuildRows();
+        if (! fromCache)
+            moveOldInstalls();
     }
     else if (! fromCache)
     {
@@ -632,7 +648,9 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
         catalogError = error;
     }
 
-    // the banner: no list / no internet, or a new P0RT4L
+    // the banner: no list / no internet, or a new P0RT4L (while P0RT4L updates itself, its banner stays)
+    if (selfUpdating)
+        return;
     bannerText.clear();
     bannerButton.setVisible (false);
     if (offline)
@@ -643,6 +661,13 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
         bannerButton.setButtonText ("TRY AGAIN");
         bannerButton.onClick = [this] { loadCatalog(); };
         bannerButton.setVisible (true);
+    }
+    else if (catalog.hubVersion.isNotEmpty() && compareVersions (catalog.hubVersion, P0RT4L_VERSION_STRING) > 0
+             && ! fromCache && ! catalog.hubFile.isEmpty() && ! isBusy() && ! selfUpdating && ! options.updated
+             && settings.getValue ("selfUpdateFailed") != catalog.hubVersion)
+    {
+        startSelfUpdate();     // (it shows its own banner)
+        return;
     }
     else if (catalog.hubVersion.isNotEmpty() && compareVersions (catalog.hubVersion, P0RT4L_VERSION_STRING) > 0)
     {
@@ -696,15 +721,66 @@ void MainComponent::rebuildRows()
     layoutRows();
 }
 
+// what an older P0RT4L installed into the folders it used then (Windows: the user's own VST3 folder, which not every
+// DAW looks into): moved to today's folders, once, in the background
+void MainComponent::moveOldInstalls()
+{
+    if (movedOld)
+        return;
+    movedOld = true;
+    std::vector<PluginInfo> todo;
+    for (auto* r : rows)
+        if (installer->needsMove (r->info))
+            todo.push_back (r->info);
+    if (todo.empty())
+        return;
+    auto* inst = installer.get();
+    juce::Component::SafePointer<MainComponent> safe (this);
+    jobs.addJob ([safe, inst, todo]
+    {
+        juce::StringArray failed;
+        for (auto& p : todo)
+            if (inst->move (p).failed())
+                failed.add (p.name);
+        juce::MessageManager::callAsync ([safe, failed]
+        {
+            if (safe == nullptr)
+                return;
+            for (auto* r : safe->rows)
+                if (! r->busy)
+                    r->setInstalled (safe->installer->find (r->info));
+            if (! failed.isEmpty())
+                for (auto* r : safe->rows)
+                    if (failed.contains (r->info.name))
+                        r->setError ("Could not move it into " + safe->installer->getPlaces().vst3.getFullPathName()
+                                     + " (where your DAW looks). Press UPDATE or REINSTALL to try again.");
+            safe->refreshCounts();
+            safe->layoutRows();
+        });
+    });
+}
+
+MainComponent::Section MainComponent::sectionOf (const PluginInfo& p)
+{
+    if (p.isTool())
+        return Section::tools;
+    if (p.category == "drum" || p.category == "drums")
+        return Section::drums;
+    if (p.category == "fx")
+        return Section::fx;
+    return Section::synths;
+}
+
 void MainComponent::refreshCounts()
 {
-    int nAll = 0, nInst = 0, nUpd = 0, nUpdEverywhere = 0, nTools = 0;
+    int nAll = 0, nInst = 0, nUpd = 0, nUpdEverywhere = 0;
+    int nIn[4] = { 0, 0, 0, 0 };
     for (auto* r : rows)
     {
         auto upd = r->installed.any() && r->status() == PluginRow::Status::update;
         nUpdEverywhere += upd ? 1 : 0;
-        nTools += r->info.isTool() ? 1 : 0;
-        if (r->info.isTool() != (section == Section::tools))
+        ++nIn[(int) sectionOf (r->info)];
+        if (sectionOf (r->info) != section)
             continue;
         ++nAll;
         if (r->installed.any())
@@ -718,7 +794,16 @@ void MainComponent::refreshCounts()
     updateAllButton.setEnabled (nUpdEverywhere > 0);
     styleButton (updateAllButton, nUpdEverywhere > 0 ? "solid" : "ghost");
     updateAllButton.setButtonText (nUpdEverywhere > 0 ? "UPDATE ALL (" + juce::String (nUpdEverywhere) + ")" : "ALL UP TO DATE");
-    sectionTools.setVisible (nTools > 0 || section == Section::tools);
+    // (a section without anything in it: hidden - FX until the first effect is out)
+    bool changed = false;
+    for (int i = 1; i < 4; ++i)
+    {
+        auto show = nIn[i] > 0 || (int) section == i;
+        changed = changed || sectionButtons()[i]->isVisible() != show;
+        sectionButtons()[i]->setVisible (show);
+    }
+    if (changed)
+        resized();
 }
 
 void MainComponent::layoutRows()
@@ -752,7 +837,7 @@ void MainComponent::layoutRows()
 
     for (auto* r : sorted)
     {
-        bool show = r->matches (q) && r->info.isTool() == (section == Section::tools);
+        bool show = r->matches (q) && sectionOf (r->info) == section;
         if (tab == Tab::installed)
             show = show && r->installed.any();
         if (tab == Tab::updates)
@@ -846,14 +931,72 @@ void MainComponent::startPlugin (const juce::String& id)
 void MainComponent::setSection (Section s)
 {
     section = s;
-    sectionPlugins.setToggleState (s == Section::plugins, juce::dontSendNotification);
-    sectionTools.setToggleState (s == Section::tools, juce::dontSendNotification);
-    settings.setValue ("section", s == Section::tools ? "tools" : "plugins");
-    search.setTextToShowWhenEmpty (s == Section::tools ? "Search the tools" : "Search the plugins", colours::muted);
+    for (int i = 0; i < 4; ++i)
+        sectionButtons()[i]->setToggleState ((int) s == i, juce::dontSendNotification);
+    settings.setValue ("section", s == Section::tools ? "tools" : s == Section::drums ? "drums" : s == Section::fx ? "fx" : "synths");
+    search.setTextToShowWhenEmpty (s == Section::tools ? "Search the tools" : s == Section::drums ? "Search the drum machines"
+                                   : s == Section::fx ? "Search the effects" : "Search the synths", colours::muted);
     refreshCounts();
     layoutRows();
     viewport.setViewPosition (0, 0);
     repaint();
+}
+
+// a newer P0RT4L: downloaded, put in place of this one and started; this one quits. If that does not work: the
+// banner with GET IT (the download in the browser), and no new try for this version
+void MainComponent::startSelfUpdate()
+{
+    selfUpdating = true;
+    bannerColour = colours::cyan;
+    bannerText = "Updating P0RT4L to " + catalog.hubVersion + " ...";
+    bannerButton.setVisible (false);
+    resized();
+    repaint();
+
+    auto file = catalog.hubFile;
+    auto version = catalog.hubVersion;
+    auto work = options.data.getChildFile ("self-update");
+    auto args = options.args;
+    juce::Component::SafePointer<MainComponent> safe (this);
+    fetches.addJob ([safe, file, version, work, args]
+    {
+        juce::File installed;
+        auto r = updateSelf (file, work, runningApp(), [safe, version] (double p, const juce::String&)
+        {
+            juce::MessageManager::callAsync ([safe, version, p]
+            {
+                if (safe != nullptr && safe->selfUpdating)
+                {
+                    safe->bannerText = "Updating P0RT4L to " + version + " ... "
+                                       + (p >= 0.0 ? juce::String (juce::roundToInt (p * 100.0)) + " %" : juce::String());
+                    safe->repaint (safe->bannerArea);
+                }
+            });
+            return true;
+        }, installed);
+        auto started = r.wasOk() && startUpdated (installed, args);
+        juce::MessageManager::callAsync ([safe, r, started, version, file]
+        {
+            if (safe == nullptr)
+                return;
+            if (started)
+            {
+                juce::JUCEApplicationBase::quit();
+                return;
+            }
+            safe->selfUpdating = false;
+            safe->settings.setValue ("selfUpdateFailed", version);
+            safe->bannerColour = colours::warn;
+            safe->bannerText = "P0RT4L " + version + " is out, but it could not update itself"
+                               + (r.failed() ? " (" + r.getErrorMessage() + ")" : juce::String()) + ". Get it here:";
+            safe->bannerButton.setButtonText ("GET IT");
+            auto link = file.url.isNotEmpty() ? file.url : safe->catalog.hubPage;
+            safe->bannerButton.onClick = [link] { juce::URL (link).launchInDefaultBrowser(); };
+            safe->bannerButton.setVisible (true);
+            safe->resized();
+            safe->repaint();
+        });
+    });
 }
 
 void MainComponent::stopPlugin (const juce::String& id)
@@ -1096,9 +1239,22 @@ void MainComponent::resized()
     head.removeFromRight (10);
     refreshButton.setBounds (head.removeFromRight (120).withSizeKeepingCentre (120, 38));
     head.removeFromLeft (340);     // (the logo and the name)
-    auto sec = head.withTrimmedRight (20).withSizeKeepingCentre (juce::jmin (head.getWidth() - 20, 340), 44);
-    sectionPlugins.setBounds (sec.removeFromLeft (sec.getWidth() / 2));
-    sectionTools.setBounds (sec);
+    // the sections, as wide as their names (the hidden ones left out)
+    juce::Array<juce::TextButton*> shown;
+    int want = 0;
+    for (auto* b : sectionButtons())
+        if (b->isVisible())
+        {
+            shown.add (b);
+            want += (int) juce::GlyphArrangement::getStringWidth (Look::get().mono (16.0f, 2).withExtraKerningFactor (0.12f), b->getButtonText()) + 34;
+        }
+    auto sec = head.withTrimmedRight (16).withSizeKeepingCentre (juce::jmin (head.getWidth() - 16, want), 44);
+    for (auto* b : shown)
+    {
+        auto w = (int) juce::GlyphArrangement::getStringWidth (Look::get().mono (16.0f, 2).withExtraKerningFactor (0.12f), b->getButtonText()) + 34;
+        b->setBounds (sec.removeFromLeft (juce::roundToInt (w * (double) sec.getWidth() / juce::jmax (1, want))));
+        want -= w;
+    }
 
     auto tabs = r.removeFromTop (54).reduced (12, 8);
     auto right = tabs.removeFromRight (juce::jmin (500, tabs.getWidth() / 2)).withTrimmedRight (8);

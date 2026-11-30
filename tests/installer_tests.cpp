@@ -289,6 +289,34 @@ int main()
         CHECK (! places.vst3.getChildFile ("SL1DE.vst3").exists());
     }
 
+    // installed by an older P0RT4L into a folder it no longer uses (Windows 1.0/1.1: the user's own VST3 folder): moved
+    {
+        std::cout << "--- move from the old folder" << std::endl;
+        auto oldFolder = root.getChildFile ("old/VST3");
+        auto pl2 = places;
+        pl2.vst3 = oldFolder;
+        Installer before (data, pl2);
+        auto a = makeRelease (root, "3.0.0", "TESTSYNTH 1", false);
+        auto p = pluginOf (catalogJson ("3.0.0", a));
+        CHECK_OK (before.install (p, anyProgress));
+        CHECK (oldFolder.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+
+        auto pl3 = places;
+        pl3.alsoLook.add (oldFolder);
+        pl3.moveFrom = { oldFolder };
+        Installer now (data, pl3);
+        CHECK (now.needsMove (p));
+        CHECK (now.find (p).any());
+        CHECK_OK (now.move (p));
+        CHECK (! now.needsMove (p));
+        CHECK (! oldFolder.getChildFile ("TESTSYNTH 1.vst3").exists());
+        CHECK (places.vst3.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+        auto i = now.find (p);
+        CHECK (i.byHub && i.version == "3.0.0" && i.paths.contains (places.vst3.getChildFile ("TESTSYNTH 1.vst3").getFullPathName()));
+        CHECK_OK (now.remove (p));
+        CHECK (! now.find (p).any());
+    }
+
     // no download for this system
     {
         auto p = pluginOf (catalogJson ("1.0.0", root.getChildFile ("x.zip")));

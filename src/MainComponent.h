@@ -16,6 +16,8 @@ struct Options
     juce::File shot;                 // --shot: a picture of the window into this file, then quit (for the website/tests)
     juce::String shotTab;            // --tab [tools-]all|installed|updates for the picture
     juce::String autoInstall;        // --install ID,ID: install these at the start (with --shot: for the tests)
+    juce::StringArray args;          // the options P0RT4L was started with (passed on to the updated P0RT4L)
+    bool updated = false;            // --updated: started by the self-update (no second try in this run)
 };
 
 class PluginRow;
@@ -42,10 +44,12 @@ public:
 private:
     enum class Tab { all, installed, updates };
     enum class Sort { newest, downloads, name };
-    enum class Section { plugins, tools };
-    Section section = Section::plugins;
+    enum class Section { synths, drums, fx, tools };
+    Section section = Section::synths;
     void setSection (Section);
-    juce::TextButton sectionPlugins { "PLUGINS" }, sectionTools { "SWTD AUDIO" };
+    static Section sectionOf (const PluginInfo&);
+    juce::TextButton sectionSynths { "SYNTHS" }, sectionDrums { "DRUMS" }, sectionFx { "FX" }, sectionTools { "SWTD AUDIO" };
+    juce::Array<juce::TextButton*> sectionButtons() { return { &sectionSynths, &sectionDrums, &sectionFx, &sectionTools }; }
 
     void timerCallback() override;
     void loadCatalog();
@@ -58,6 +62,11 @@ private:
     void applyFolders();
     void updateAll();
     void takeShot();
+    void startSelfUpdate();
+    void moveOldInstalls();
+    bool movedOld = false;
+    bool selfUpdating = false;
+    juce::StringArray launchArgs;
 
     Options options;
     juce::PropertiesFile& settings;

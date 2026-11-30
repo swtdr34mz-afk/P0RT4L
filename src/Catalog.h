@@ -25,6 +25,7 @@ struct PluginInfo
     juce::String notes;         // the newest release's notes
     juce::String page;          // the GitHub page
     int downloads = 0;          // all downloads of all its releases (MPC files not counted)
+    juce::String category = "synth";   // (the plugins) "synth", "drum" or "fx" - the sections SYNTHS, DRUMS, FX
     juce::String kind = "plugin";  // "plugin" (a synth or drum machine), "app" (an SWTD AUDIO tool), "web" (runs in the browser)
     juce::String subtitle;      // (the tools) one line under the name
     juce::String openUrl;       // (web) the page to open
