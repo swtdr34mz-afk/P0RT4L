@@ -463,19 +463,27 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
     auto startTab = options.shotTab.endsWith ("installed") ? Tab::installed : options.shotTab.endsWith ("updates") ? Tab::updates : Tab::all;
     setTab (startTab);
 
-    for (auto* b : { &sectionPlugins, &sectionTools })
+    for (auto* b : sectionButtons())
     {
         styleButton (*b, "section");
         addAndMakeVisible (b);
     }
-    sectionPlugins.onClick = [this] { setSection (Section::plugins); };
+    sectionSynths.onClick = [this] { setSection (Section::synths); };
+    sectionDrums.onClick = [this] { setSection (Section::drums); };
+    sectionFx.onClick = [this] { setSection (Section::fx); };
     sectionTools.onClick = [this] { setSection (Section::tools); };
     sectionTools.setTooltip ("The SWTD AUDIO tools: BR41NROD, SL1D3, SYNC0P, R3W1ND and more");
-    section = settings.getValue ("section") == "tools" ? Section::tools : Section::plugins;
+    {
+        auto saved = settings.getValue ("section");
+        section = saved == "tools" ? Section::tools : saved == "drums" ? Section::drums : saved == "fx" ? Section::fx : Section::synths;
+    }
     if (options.shotTab.startsWith ("tools"))
         section = Section::tools;
-    sectionPlugins.setToggleState (section == Section::plugins, juce::dontSendNotification);
-    sectionTools.setToggleState (section == Section::tools, juce::dontSendNotification);
+    else if (options.shotTab.startsWith ("drums"))
+        section = Section::drums;
+    for (auto* b : sectionButtons())
+        b->setToggleState (false, juce::dontSendNotification);
+    sectionButtons()[(int) section]->setToggleState (true, juce::dontSendNotification);
 
     refreshButton.onClick = [this] { loadCatalog(); };
     refreshButton.setTooltip ("Load the list of plugins again");
@@ -752,15 +760,27 @@ void MainComponent::moveOldInstalls()
     });
 }
 
+MainComponent::Section MainComponent::sectionOf (const PluginInfo& p)
+{
+    if (p.isTool())
+        return Section::tools;
+    if (p.category == "drum" || p.category == "drums")
+        return Section::drums;
+    if (p.category == "fx")
+        return Section::fx;
+    return Section::synths;
+}
+
 void MainComponent::refreshCounts()
 {
-    int nAll = 0, nInst = 0, nUpd = 0, nUpdEverywhere = 0, nTools = 0;
+    int nAll = 0, nInst = 0, nUpd = 0, nUpdEverywhere = 0;
+    int nIn[4] = { 0, 0, 0, 0 };
     for (auto* r : rows)
     {
         auto upd = r->installed.any() && r->status() == PluginRow::Status::update;
         nUpdEverywhere += upd ? 1 : 0;
-        nTools += r->info.isTool() ? 1 : 0;
-        if (r->info.isTool() != (section == Section::tools))
+        ++nIn[(int) sectionOf (r->info)];
+        if (sectionOf (r->info) != section)
             continue;
         ++nAll;
         if (r->installed.any())
@@ -774,7 +794,16 @@ void MainComponent::refreshCounts()
     updateAllButton.setEnabled (nUpdEverywhere > 0);
     styleButton (updateAllButton, nUpdEverywhere > 0 ? "solid" : "ghost");
     updateAllButton.setButtonText (nUpdEverywhere > 0 ? "UPDATE ALL (" + juce::String (nUpdEverywhere) + ")" : "ALL UP TO DATE");
-    sectionTools.setVisible (nTools > 0 || section == Section::tools);
+    // (a section without anything in it: hidden - FX until the first effect is out)
+    bool changed = false;
+    for (int i = 1; i < 4; ++i)
+    {
+        auto show = nIn[i] > 0 || (int) section == i;
+        changed = changed || sectionButtons()[i]->isVisible() != show;
+        sectionButtons()[i]->setVisible (show);
+    }
+    if (changed)
+        resized();
 }
 
 void MainComponent::layoutRows()
@@ -808,7 +837,7 @@ void MainComponent::layoutRows()
 
     for (auto* r : sorted)
     {
-        bool show = r->matches (q) && r->info.isTool() == (section == Section::tools);
+        bool show = r->matches (q) && sectionOf (r->info) == section;
         if (tab == Tab::installed)
             show = show && r->installed.any();
         if (tab == Tab::updates)
@@ -902,10 +931,11 @@ void MainComponent::startPlugin (const juce::String& id)
 void MainComponent::setSection (Section s)
 {
     section = s;
-    sectionPlugins.setToggleState (s == Section::plugins, juce::dontSendNotification);
-    sectionTools.setToggleState (s == Section::tools, juce::dontSendNotification);
-    settings.setValue ("section", s == Section::tools ? "tools" : "plugins");
-    search.setTextToShowWhenEmpty (s == Section::tools ? "Search the tools" : "Search the plugins", colours::muted);
+    for (int i = 0; i < 4; ++i)
+        sectionButtons()[i]->setToggleState ((int) s == i, juce::dontSendNotification);
+    settings.setValue ("section", s == Section::tools ? "tools" : s == Section::drums ? "drums" : s == Section::fx ? "fx" : "synths");
+    search.setTextToShowWhenEmpty (s == Section::tools ? "Search the tools" : s == Section::drums ? "Search the drum machines"
+                                   : s == Section::fx ? "Search the effects" : "Search the synths", colours::muted);
     refreshCounts();
     layoutRows();
     viewport.setViewPosition (0, 0);
@@ -1209,9 +1239,22 @@ void MainComponent::resized()
     head.removeFromRight (10);
     refreshButton.setBounds (head.removeFromRight (120).withSizeKeepingCentre (120, 38));
     head.removeFromLeft (340);     // (the logo and the name)
-    auto sec = head.withTrimmedRight (20).withSizeKeepingCentre (juce::jmin (head.getWidth() - 20, 340), 44);
-    sectionPlugins.setBounds (sec.removeFromLeft (sec.getWidth() / 2));
-    sectionTools.setBounds (sec);
+    // the sections, as wide as their names (the hidden ones left out)
+    juce::Array<juce::TextButton*> shown;
+    int want = 0;
+    for (auto* b : sectionButtons())
+        if (b->isVisible())
+        {
+            shown.add (b);
+            want += (int) juce::GlyphArrangement::getStringWidth (Look::get().mono (16.0f, 2).withExtraKerningFactor (0.12f), b->getButtonText()) + 34;
+        }
+    auto sec = head.withTrimmedRight (16).withSizeKeepingCentre (juce::jmin (head.getWidth() - 16, want), 44);
+    for (auto* b : shown)
+    {
+        auto w = (int) juce::GlyphArrangement::getStringWidth (Look::get().mono (16.0f, 2).withExtraKerningFactor (0.12f), b->getButtonText()) + 34;
+        b->setBounds (sec.removeFromLeft (juce::roundToInt (w * (double) sec.getWidth() / juce::jmax (1, want))));
+        want -= w;
+    }
 
     auto tabs = r.removeFromTop (54).reduced (12, 8);
     auto right = tabs.removeFromRight (juce::jmin (500, tabs.getWidth() / 2)).withTrimmedRight (8);

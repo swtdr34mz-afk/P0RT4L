@@ -44,10 +44,12 @@ public:
 private:
     enum class Tab { all, installed, updates };
     enum class Sort { newest, downloads, name };
-    enum class Section { plugins, tools };
-    Section section = Section::plugins;
+    enum class Section { synths, drums, fx, tools };
+    Section section = Section::synths;
     void setSection (Section);
-    juce::TextButton sectionPlugins { "PLUGINS" }, sectionTools { "SWTD AUDIO" };
+    static Section sectionOf (const PluginInfo&);
+    juce::TextButton sectionSynths { "SYNTHS" }, sectionDrums { "DRUMS" }, sectionFx { "FX" }, sectionTools { "SWTD AUDIO" };
+    juce::Array<juce::TextButton*> sectionButtons() { return { &sectionSynths, &sectionDrums, &sectionFx, &sectionTools }; }
 
     void timerCallback() override;
     void loadCatalog();

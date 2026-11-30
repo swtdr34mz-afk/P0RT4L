@@ -95,6 +95,7 @@ bool Catalog::parse (const juce::String& json, juce::String& error)
                 info.page = p.getProperty ("page", {}).toString();
                 info.downloads = (int) p.getProperty ("downloads", 0);
                 info.kind = p.getProperty ("kind", defaultKind).toString();
+                info.category = p.getProperty ("category", "synth").toString().toLowerCase();
                 info.subtitle = p.getProperty ("subtitle", {}).toString();
                 info.openUrl = p.getProperty ("open", {}).toString();
                 if (auto* tags = p.getProperty ("tags", {}).getArray())
