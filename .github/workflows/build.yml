@@ -84,6 +84,9 @@ jobs:
           codesign --force --deep -s - "$app"
           lipo -info "$app/Contents/MacOS/P0RT4L"
           ditto -c -k --sequesterRsrc --keepParent "$app" "P0RT4L-$v-macOS.zip"
+          # the installer: the app in Applications, no Gatekeeper trouble (packaging/macos/build_pkg.sh)
+          mkdir -p pkgsrc && cp -R "$app" pkgsrc/
+          packaging/macos/build_pkg.sh pkgsrc "P0RT4L-$v-macOS.pkg" "$v"
 
       - name: a picture of the window (Linux)
         # the app with a made-up list, so a broken window shows up here (and the picture is under Artifacts)
@@ -125,6 +128,7 @@ jobs:
           path: |
             P0RT4L-*-Windows.zip
             P0RT4L-*-macOS.zip
+            P0RT4L-*-macOS.pkg
             P0RT4L-*-Linux.tar.gz
 
       - name: release
@@ -134,4 +138,5 @@ jobs:
           files: |
             P0RT4L-*-Windows.zip
             P0RT4L-*-macOS.zip
+            P0RT4L-*-macOS.pkg
             P0RT4L-*-Linux.tar.gz
