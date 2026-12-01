@@ -684,10 +684,7 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
     {
         bannerColour = colours::cyan;
         bannerText = "P0RT4L " + catalog.hubVersion + " is out (you have " + P0RT4L_VERSION_STRING + ").";
-        bannerButton.setButtonText ("GET IT");
-        auto link = catalog.hubFile.url.isNotEmpty() ? catalog.hubFile.url : catalog.hubPage;
-        bannerButton.onClick = [link] { juce::URL (link).launchInDefaultBrowser(); };
-        bannerButton.setVisible (true);
+        showUpdateButton();
     }
     resized();
     repaint();
@@ -1012,7 +1009,7 @@ void MainComponent::startSelfUpdate()
             return true;
         }, installed);
         auto started = r.wasOk() && startUpdated (installed, args);
-        juce::MessageManager::callAsync ([safe, r, started, version, file]
+        juce::MessageManager::callAsync ([safe, r, started, version]
         {
             if (safe == nullptr)
                 return;
@@ -1024,16 +1021,36 @@ void MainComponent::startSelfUpdate()
             safe->selfUpdating = false;
             safe->settings.setValue ("selfUpdateFailed", version);
             safe->bannerColour = colours::warn;
-            safe->bannerText = "P0RT4L " + version + " is out, but it could not update itself"
-                               + (r.failed() ? " (" + r.getErrorMessage() + ")" : juce::String()) + ". Get it here:";
-            safe->bannerButton.setButtonText ("GET IT");
-            auto link = file.url.isNotEmpty() ? file.url : safe->catalog.hubPage;
-            safe->bannerButton.onClick = [link] { juce::URL (link).launchInDefaultBrowser(); };
-            safe->bannerButton.setVisible (true);
+            ++safe->selfUpdateTries;
+            safe->bannerText = "P0RT4L " + version + " could not update itself"
+                               + (r.failed() ? ": " + r.getErrorMessage() : juce::String ("."));
+            safe->showUpdateButton();
             safe->resized();
             safe->repaint();
         });
     });
+}
+
+// the banner's button for a newer P0RT4L: UPDATE NOW does it right here in P0RT4L. Only when that failed twice
+// already: DOWNLOAD (the new version's file straight into the browser's downloads, no web page)
+void MainComponent::showUpdateButton()
+{
+    if (selfUpdateTries < 2 && ! catalog.hubFile.isEmpty())
+    {
+        bannerButton.setButtonText ("UPDATE NOW");
+        bannerButton.onClick = [this]
+        {
+            settings.removeValue ("selfUpdateFailed");
+            startSelfUpdate();
+        };
+    }
+    else
+    {
+        bannerButton.setButtonText ("DOWNLOAD");
+        auto link = catalog.hubFile.url.isNotEmpty() ? catalog.hubFile.url : catalog.hubPage;
+        bannerButton.onClick = [link] { juce::URL (link).launchInDefaultBrowser(); };
+    }
+    bannerButton.setVisible (true);
 }
 
 void MainComponent::stopPlugin (const juce::String& id)

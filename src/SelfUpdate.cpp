@@ -45,8 +45,10 @@ juce::Result updateSelf (const FileRef& file, const juce::File& work, const juce
 {
     if (file.isEmpty())
         return juce::Result::fail ("There is no download of the new P0RT4L for this system.");
-    if (! canWriteIn (app.getParentDirectory()))
-        return juce::Result::fail ("P0RT4L may not change the folder it is in (" + app.getParentDirectory().getFullPathName() + ").");
+    // in a protected folder (C:\Program Files ...): Windows is asked once to let P0RT4L write there, then never again
+    if (! canWriteIn (app.getParentDirectory()) && ! askForWriteRights (app.getParentDirectory()))
+        return juce::Result::fail ("P0RT4L may not change the folder it is in (" + app.getParentDirectory().getFullPathName()
+                                   + "). Allow it when Windows asks, or move P0RT4L to another folder.");
 
     work.deleteRecursively();
     work.createDirectory();
