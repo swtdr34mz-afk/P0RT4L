@@ -185,13 +185,6 @@ namespace
                 if (auto* dw = findParentComponentOfClass<juce::DialogWindow>())
                     dw->exitModalState (0);
             };
-            if (entries.size() == 1 && entries[0].page.isNotEmpty())
-            {
-                page = entries[0].page;
-                addAndMakeVisible (github);
-                styleButton (github, "ghost");
-                github.onClick = [this] { juce::URL (page + "/releases").launchInDefaultBrowser(); };
-            }
             if (entries.size() == 1)
                 subtitle = entries[0].from.isNotEmpty() ? "Updated just now - what is new since your version" : entries[0].name;
             else
@@ -221,21 +214,16 @@ namespace
             text.layoutFor (viewport.getWidth() - viewport.getScrollBarThickness() - 8);
             auto bottom = getLocalBounds().removeFromBottom (64).reduced (24, 14);
             close.setBounds (bottom.removeFromRight (120));
-            if (github.isVisible())
-            {
-                github.setBounds (bottom.removeFromLeft (150));
-                bottom.removeFromLeft (20);
-            }
             bottom.removeFromRight (16);
             if (afterUpdate.isVisible())
                 afterUpdate.setBounds (bottom);
         }
 
     private:
-        juce::String title, subtitle, page;
+        juce::String title, subtitle;
         NotesText text;
         juce::Viewport viewport;
-        juce::TextButton close { "CLOSE" }, github { "ON GITHUB" };
+        juce::TextButton close { "CLOSE" };
         juce::PropertiesFile* settings;
         juce::ToggleButton afterUpdate { "Show after every update" };
     };

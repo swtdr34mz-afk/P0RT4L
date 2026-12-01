@@ -4,6 +4,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.3.2
+- The release notes window is tidier: no ON GITHUB button any more, everything is right there in P0RT4L.
+
 ## 1.3.1
 - **"Show after every update"**: a tick in the WHAT'S NEW window. Untick it and updates go through quietly - the notes are still there under RELEASE NOTES. Switch it back on there or under FOLDERS.
 
