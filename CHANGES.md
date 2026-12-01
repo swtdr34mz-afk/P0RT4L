@@ -4,6 +4,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.3.4
+- **Plugins installed by hand are found in subfolders too.** The Windows downloads come as a folder (e.g. PROBLEM12-Windows); whoever dragged that whole folder into VST3 saw the plugin as not installed in P0RT4L. Now it is found there (up to two folders deep), and UPDATE puts the new version straight into the VST3 folder and clears out the old copy with its folder.
+
 ## 1.3.3
 - **UPDATE NOW** instead of GET IT: a new P0RT4L is installed right in P0RT4L, no GitHub page any more. If it did not work by itself, the banner says why and UPDATE NOW tries again.
 - **P0RT4L in a protected folder** (e.g. C:\Program Files): Windows asks once for the rights, then P0RT4L updates itself there too.

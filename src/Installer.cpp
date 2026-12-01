@@ -231,6 +231,22 @@ juce::Array<juce::File> Installer::lookIn (Kind k) const
     return dirs;
 }
 
+// the bundles in a plugin folder - also one or two folders deeper: the Windows zips hold a folder
+// (PROBLEM12-Windows\PROBLEM 12.vst3), and whoever drags that whole folder into VST3 has the plugin one level down.
+// The DAW finds it there, so P0RT4L does too. (Not into the bundles themselves.)
+static juce::Array<juce::File> bundlesIn (const juce::File& dir, const juce::String& ext, int depth = 0)
+{
+    juce::Array<juce::File> found;
+    for (auto& f : dir.findChildFiles (juce::File::findFilesAndDirectories, false))
+    {
+        if (f.getFileName().endsWithIgnoreCase (ext))
+            found.add (f);
+        else if (depth < 2 && f.isDirectory() && ! f.isSymbolicLink())
+            found.addArray (bundlesIn (f, ext, depth + 1));
+    }
+    return found;
+}
+
 Installed Installer::find (const PluginInfo& p) const
 {
     const juce::ScopedLock sl (lock);
@@ -258,7 +274,7 @@ Installed Installer::find (const PluginInfo& p) const
         if (extensionOf (k).isEmpty() || (k == Kind::app && ! p.isTool()))
             continue;     // (programs are only found by name on the Mac, and only for the tools)
         for (auto& dir : lookIn (k))
-            for (auto& f : dir.findChildFiles (juce::File::findFilesAndDirectories, false, "*" + extensionOf (k)))
+            for (auto& f : bundlesIn (dir, extensionOf (k)))
                 if (names.contains (normalise (f.getFileNameWithoutExtension())) && ! result.paths.contains (f.getFullPathName())
                      && isOurBundle (f))
                 {
@@ -495,6 +511,39 @@ static bool deleteBundle (const juce::File& f)
    #else
     return false;     // (not even tried: that would empty the bundle; the remove asks for the password)
    #endif
+}
+
+// the folder a zip came in (PROBLEM12-Windows inside VST3): once its plugin is gone and only our README is left, it
+// goes too - never one of the plugin folders themselves, never a folder with anything else in it
+static void removeEmptyWrapper (const juce::File& dir, const Places& pl)
+{
+    juce::Array<juce::File> roots (pl.alsoLook);
+    for (auto k : pl.kinds())
+        roots.add (pl.folderFor (k));
+    bool inside = false;
+    for (auto& r : roots)
+    {
+        if (r == juce::File() || dir == r)
+            continue;
+        if (r.isAChildOf (dir))
+            return;     // (a folder above a plugin folder: never)
+        if (dir.isAChildOf (r))
+            inside = true;
+    }
+    for (auto& r : roots)
+        if (dir == r)
+            return;
+    if (! inside || ! dir.isDirectory())
+        return;
+    for (auto& c : dir.findChildFiles (juce::File::findFilesAndDirectories, false))
+        if (! c.getFileName().startsWithIgnoreCase ("README") && c.getFileName() != ".DS_Store")
+            return;
+    if (! dir.deleteRecursively())
+    {
+       #if JUCE_WINDOWS
+        runElevated ({ "--elevated-delete", dir.getFullPathName() });
+       #endif
+    }
 }
 
 juce::Result elevatedCommand (const juce::StringArray& args)
@@ -767,7 +816,12 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     // what was there before and is not part of the new one (a bundle that got a new name): out
     for (auto& old : before.paths)
         if (! installed.contains (old))
-            deleteBundle (juce::File (old));
+        {
+            juce::File f (old);
+            auto parent = f.getParentDirectory();
+            if (deleteBundle (f))
+                removeEmptyWrapper (parent, pl);
+        }
 
     {
         const juce::ScopedLock sl (lock);
@@ -859,7 +913,7 @@ juce::Result Installer::remove (const PluginInfo& p)
         bool inPlace = false;
         for (auto k : places.kinds())
             for (auto& dir : lookIn (k))
-                if (f.getParentDirectory() == dir && extensionOf (k).isNotEmpty() && f.getFileName().endsWithIgnoreCase (extensionOf (k)))
+                if ((f.getParentDirectory() == dir || f.isAChildOf (dir)) && extensionOf (k).isNotEmpty() && f.getFileName().endsWithIgnoreCase (extensionOf (k)))
                     inPlace = true;
         if (inPlace)
             locked.add (path);
