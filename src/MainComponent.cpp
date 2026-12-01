@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include "SelfUpdate.h"
+#include "Notes.h"
 #include <BinaryData.h>
 
 namespace p0rt4l
@@ -42,8 +43,8 @@ public:
                 owner.installPlugin (info.id);
         };
         removeButton.onClick = [this] { owner.removePlugin (info.id); };
-        detailsButton.onClick = [this] { juce::URL (info.page).launchInDefaultBrowser(); };
-        detailsButton.setTooltip (info.page);
+        detailsButton.onClick = [this] { owner.showNotes (info.id); };
+        detailsButton.setTooltip ("What is new in " + info.name);
     }
 
     enum class Status { none, notAvailable, notInstalled, upToDate, update, unknownVersion, web };
@@ -308,7 +309,7 @@ public:
     std::shared_ptr<std::atomic<bool>> stopFlag = std::make_shared<std::atomic<bool>> (false);
 
 private:
-    juce::TextButton mainButton, startButton { "START" }, removeButton { "REMOVE" }, detailsButton { "DETAILS" };
+    juce::TextButton mainButton, startButton { "START" }, removeButton { "REMOVE" }, detailsButton { "RELEASE NOTES" };
     juce::Rectangle<int> shotArea, textArea;
 };
 
@@ -873,13 +874,14 @@ void MainComponent::installPlugin (const juce::String& id)
         return;
 
     row->stopFlag->store (false);
+    auto before = row->installed.any() ? row->installed.version : juce::String();
     row->setBusy (true, "Waiting");
     auto info = row->info;
     auto stop = row->stopFlag;
     auto* inst = installer.get();
     juce::Component::SafePointer<MainComponent> safe (this);
 
-    jobs.addJob ([safe, info, stop, inst]
+    jobs.addJob ([safe, info, stop, inst, before]
     {
         auto lastSent = std::make_shared<juce::uint32> (0);
         auto r = inst->install (info, [safe, id = info.id, stop, lastSent] (double p, const juce::String& w)
@@ -898,7 +900,7 @@ void MainComponent::installPlugin (const juce::String& id)
             }
             return ! stop->load();
         });
-        juce::MessageManager::callAsync ([safe, id = info.id, r]
+        juce::MessageManager::callAsync ([safe, id = info.id, r, before]
         {
             if (safe == nullptr)
                 return;
@@ -909,11 +911,35 @@ void MainComponent::installPlugin (const juce::String& id)
                     rw->setInstalled (safe->installer->find (rw->info));
                     if (r.failed() && r.getErrorMessage() != "Stopped")
                         rw->setError (r.getErrorMessage());
+                    // an update: what is new since the version before, shown once all updates are done
+                    if (r.wasOk() && before.isNotEmpty() && compareVersions (rw->info.version, before) > 0)
+                        safe->pendingNotes.push_back ({ rw->info.name, before, rw->info.version, before,
+                                                        rw->info.notesSince (before), rw->info.page });
                 }
             safe->refreshCounts();
             safe->layoutRows();
+            if (! safe->isBusy() && ! safe->pendingNotes.empty())
+            {
+                auto entries = safe->pendingNotes;
+                safe->pendingNotes.clear();
+                showReleaseNotes (safe.getComponent(), "WHAT'S NEW", entries);
+            }
         });
     });
+}
+
+void MainComponent::showNotes (const juce::String& id)
+{
+    for (auto* r : rows)
+        if (r->info.id == id)
+        {
+            NotesEntry e;
+            e.name = r->info.name;
+            e.installed = r->installed.any() ? r->installed.version : juce::String();
+            e.notes = r->info.releases;
+            e.page = r->info.page;
+            showReleaseNotes (this, "RELEASE NOTES", { e });
+        }
 }
 
 void MainComponent::startPlugin (const juce::String& id)
@@ -1133,6 +1159,13 @@ void MainComponent::timerCallback()
         if (r->busy && r->progress < 0.0)
             r->repaint();
 
+    if (options.autoInstall.isNotEmpty() && ! loading && ! rows.isEmpty())
+    {
+        for (auto& id : juce::StringArray::fromTokens (options.autoInstall, ",", {}))
+            installPlugin (id);
+        options.autoInstall.clear();
+    }
+
     if (options.shot != juce::File())
     {
         bool picturesThere = true;
@@ -1143,12 +1176,6 @@ void MainComponent::timerCallback()
                 if (images.find (r->info.image) == images.end())
                     picturesThere = false;
             }
-        if (options.autoInstall.isNotEmpty() && ! loading && ! rows.isEmpty())
-        {
-            for (auto& id : juce::StringArray::fromTokens (options.autoInstall, ",", {}))
-                installPlugin (id);
-            options.autoInstall.clear();
-        }
         if ((! loading && picturesThere && ! isBusy() && ++shotWait > 4) || ++shotWait > 600)
             takeShot();
     }

@@ -32,6 +32,15 @@ int compareVersions (const juce::String& a, const juce::String& b)
     return 0;
 }
 
+std::vector<ReleaseNote> PluginInfo::notesSince (const juce::String& installed) const
+{
+    std::vector<ReleaseNote> out;
+    for (auto& r : releases)
+        if (installed.isEmpty() || compareVersions (r.version, installed) > 0)
+            out.push_back (r);
+    return out;
+}
+
 FileRef PluginInfo::fileFor (const juce::String& system) const
 {
     auto it = files.find (system);
@@ -102,6 +111,12 @@ bool Catalog::parse (const juce::String& json, juce::String& error)
                     for (auto& t : *tags)
                         info.tags.add (t.toString());
                 info.files = readFiles (p.getProperty ("files", {}));
+                if (auto* rels = p.getProperty ("releases", {}).getArray())
+                    for (auto& rl : *rels)
+                        info.releases.push_back ({ rl.getProperty ("version", {}).toString().trimCharactersAtStart ("vV"),
+                                                   rl.getProperty ("date", {}).toString(), rl.getProperty ("notes", {}).toString() });
+                if (info.releases.empty() && info.version.isNotEmpty())   // (an older list: the newest release's notes)
+                    info.releases.push_back ({ info.version, info.date, info.notes });
                 plugins.push_back (std::move (info));
             }
     };

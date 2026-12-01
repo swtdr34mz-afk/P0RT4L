@@ -14,6 +14,12 @@ struct FileRef
     bool isEmpty() const { return url.isEmpty(); }
 };
 
+// one release's notes (what is new in it)
+struct ReleaseNote
+{
+    juce::String version, date, notes;
+};
+
 struct PluginInfo
 {
     juce::String id;            // the repo name, e.g. PROBLEM-12 (also the key in installed.json)
@@ -23,6 +29,10 @@ struct PluginInfo
     juce::String version;       // the newest release, without the v ("1.0.1"); empty: no release yet
     juce::String date;
     juce::String notes;         // the newest release's notes
+    std::vector<ReleaseNote> releases;   // the last releases' notes, newest first (at least the newest)
+
+    // the notes of the releases newer than `installed` (all of them when it is empty), newest first
+    std::vector<ReleaseNote> notesSince (const juce::String& installed) const;
     juce::String page;          // the GitHub page
     int downloads = 0;          // all downloads of all its releases (MPC files not counted)
     juce::String category = "synth";   // (the plugins) "synth", "drum" or "fx" - the sections SYNTHS, DRUMS, FX

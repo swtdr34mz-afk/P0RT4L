@@ -4,6 +4,10 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.3.0
+- **RELEASE NOTES** for every plugin and tool, right in P0RT4L (where DETAILS was): what is new in each version, no file to download and no web page to open. The versions newer than yours are marked NEW.
+- **After an update** P0RT4L shows by itself what is new since your version - also over several versions at once, and after UPDATE ALL for all the updated plugins in one window.
+
 ## 1.2.0
 - **Sections:** SYNTHS, DRUMS, FX and SWTD AUDIO at the top, sorted like the website. FX shows up as soon as the first effect is out.
 - **Updates itself:** when a new P0RT4L is out, it downloads it, puts it in place of the old one and starts again by itself. No more downloading and unpacking by hand (from this version on).

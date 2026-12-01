@@ -32,6 +32,7 @@ Silicon and Intel) and **Linux**. Part of the SWTD AUDIO series.
   Windows asks (UAC), the Mac asks for the password, Linux asks through pkexec.
 - Sort by **newest**, **most downloaded** or **A - Z**; tabs for all, installed and updates; a search.
 - Finds plugins you installed by hand, too, and reads their version.
+- **RELEASE NOTES** for every plugin in the window; after an update it shows what is new since your version.
 - Updates itself when a new P0RT4L is out. Works offline with the list from last time.
 
 ## Starting it the first time (auf Deutsch)
