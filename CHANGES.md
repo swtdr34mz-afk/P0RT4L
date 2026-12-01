@@ -4,6 +4,10 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.3.3
+- **UPDATE NOW** instead of GET IT: a new P0RT4L is installed right in P0RT4L, no GitHub page any more. If it did not work by itself, the banner says why and UPDATE NOW tries again.
+- **P0RT4L in a protected folder** (e.g. C:\Program Files): Windows asks once for the rights, then P0RT4L updates itself there too.
+
 ## 1.3.2
 - The release notes window is tidier: no ON GITHUB button any more, everything is right there in P0RT4L.
 

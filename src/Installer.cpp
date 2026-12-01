@@ -440,6 +440,16 @@ static bool grantFolder (const juce::File& dir)
 }
 #endif
 
+bool askForWriteRights (const juce::File& dir)
+{
+   #if JUCE_WINDOWS
+    return grantFolder (dir);
+   #else
+    juce::ignoreUnused (dir);
+    return false;
+   #endif
+}
+
 #if JUCE_WINDOWS
 static const char* deniedHint()
 {

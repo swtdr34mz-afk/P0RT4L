@@ -68,6 +68,8 @@ private:
     void moveOldInstalls();
     bool movedOld = false;
     bool selfUpdating = false;
+    int selfUpdateTries = 0;            // (failed self-updates in this run)
+    void showUpdateButton();
     std::vector<NotesEntry> pendingNotes;   // (the updates done while others still run: shown together at the end)
     juce::StringArray launchArgs;
 
