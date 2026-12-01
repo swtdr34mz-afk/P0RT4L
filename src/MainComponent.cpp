@@ -338,6 +338,14 @@ public:
             addAndMakeVisible (row->change);
             addAndMakeVisible (row->reset);
         }
+        addAndMakeVisible (afterUpdate);
+        afterUpdate.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        afterUpdate.setToggleState (settings.getBoolValue (notesAfterUpdateKey, true), juce::dontSendNotification);
+        afterUpdate.onClick = [this]
+        {
+            settings.setValue (notesAfterUpdateKey, afterUpdate.getToggleState());
+            settings.saveIfNeeded();
+        };
         addAndMakeVisible (done);
         styleButton (done, "solid");
         done.onClick = [this]
@@ -389,6 +397,7 @@ public:
             y += 64;
         }
         done.setBounds (getWidth() - 20 - 110, getHeight() - 52, 110, 34);
+        afterUpdate.setBounds (20, getHeight() - 52, done.getX() - 40, 34);
     }
 
     juce::File current (Kind k) const
@@ -427,6 +436,7 @@ private:
     std::function<void()> onChange;
     juce::OwnedArray<Row> rows;
     juce::TextButton done { "DONE" };
+    juce::ToggleButton afterUpdate { "Show the release notes after every update" };
     std::unique_ptr<juce::FileChooser> chooser;
 };
 
@@ -912,7 +922,8 @@ void MainComponent::installPlugin (const juce::String& id)
                     if (r.failed() && r.getErrorMessage() != "Stopped")
                         rw->setError (r.getErrorMessage());
                     // an update: what is new since the version before, shown once all updates are done
-                    if (r.wasOk() && before.isNotEmpty() && compareVersions (rw->info.version, before) > 0)
+                    if (r.wasOk() && before.isNotEmpty() && compareVersions (rw->info.version, before) > 0
+                        && safe->settings.getBoolValue (notesAfterUpdateKey, true))
                         safe->pendingNotes.push_back ({ rw->info.name, before, rw->info.version, before,
                                                         rw->info.notesSince (before), rw->info.page });
                 }
@@ -922,7 +933,7 @@ void MainComponent::installPlugin (const juce::String& id)
             {
                 auto entries = safe->pendingNotes;
                 safe->pendingNotes.clear();
-                showReleaseNotes (safe.getComponent(), "WHAT'S NEW", entries);
+                showReleaseNotes (safe.getComponent(), "WHAT'S NEW", entries, &safe->settings);
             }
         });
     });
@@ -938,7 +949,7 @@ void MainComponent::showNotes (const juce::String& id)
             e.installed = r->installed.any() ? r->installed.version : juce::String();
             e.notes = r->info.releases;
             e.page = r->info.page;
-            showReleaseNotes (this, "RELEASE NOTES", { e });
+            showReleaseNotes (this, "RELEASE NOTES", { e }, &settings);
         }
 }
 

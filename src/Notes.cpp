@@ -160,8 +160,20 @@ namespace
     class NotesPanel : public juce::Component
     {
     public:
-        NotesPanel (const juce::String& t, const std::vector<NotesEntry>& entries) : title (t), text (notesText (entries))
+        NotesPanel (const juce::String& t, const std::vector<NotesEntry>& entries, juce::PropertiesFile* s)
+            : title (t), text (notesText (entries)), settings (s)
         {
+            if (settings != nullptr)
+            {
+                addAndMakeVisible (afterUpdate);
+                afterUpdate.setMouseCursor (juce::MouseCursor::PointingHandCursor);
+                afterUpdate.setToggleState (settings->getBoolValue (notesAfterUpdateKey, true), juce::dontSendNotification);
+                afterUpdate.onClick = [this]
+                {
+                    settings->setValue (notesAfterUpdateKey, afterUpdate.getToggleState());
+                    settings->saveIfNeeded();
+                };
+            }
             addAndMakeVisible (viewport);
             viewport.setViewedComponent (&text, false);
             viewport.setScrollBarsShown (true, false);
@@ -210,7 +222,13 @@ namespace
             auto bottom = getLocalBounds().removeFromBottom (64).reduced (24, 14);
             close.setBounds (bottom.removeFromRight (120));
             if (github.isVisible())
-                github.setBounds (bottom.removeFromLeft (190));
+            {
+                github.setBounds (bottom.removeFromLeft (150));
+                bottom.removeFromLeft (20);
+            }
+            bottom.removeFromRight (16);
+            if (afterUpdate.isVisible())
+                afterUpdate.setBounds (bottom);
         }
 
     private:
@@ -218,13 +236,16 @@ namespace
         NotesText text;
         juce::Viewport viewport;
         juce::TextButton close { "CLOSE" }, github { "ON GITHUB" };
+        juce::PropertiesFile* settings;
+        juce::ToggleButton afterUpdate { "Show after every update" };
     };
 } // namespace
 
-void showReleaseNotes (juce::Component* centreAround, const juce::String& title, const std::vector<NotesEntry>& entries)
+void showReleaseNotes (juce::Component* centreAround, const juce::String& title, const std::vector<NotesEntry>& entries,
+                       juce::PropertiesFile* settings)
 {
     juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned (new NotesPanel (title, entries));
+    o.content.setOwned (new NotesPanel (title, entries, settings));
     o.dialogTitle = title;
     o.dialogBackgroundColour = colours::panel;
     o.escapeKeyTriggersCloseButton = true;

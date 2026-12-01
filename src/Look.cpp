@@ -109,6 +109,34 @@ void Look::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce:
     g.drawRect (r, 1.0f);
 }
 
+void Look::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
+{
+    using namespace colours;
+    auto box = juce::Rectangle<float> (1.5f, (float) b.getHeight() * 0.5f - 9.0f, 18.0f, 18.0f);
+    auto on = b.getToggleState();
+    if (on)
+    {
+        g.setColour (cyan);
+        g.fillRect (box);
+        juce::Path tick;   // the tick, in black on the cyan box
+        tick.startNewSubPath (box.getX() + 4.0f, box.getCentreY() + 0.5f);
+        tick.lineTo (box.getX() + 7.5f, box.getBottom() - 4.5f);
+        tick.lineTo (box.getRight() - 4.0f, box.getY() + 5.0f);
+        g.setColour (bg);
+        g.strokePath (tick, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    }
+    else
+    {
+        g.setColour (cyan.withAlpha (over ? 0.16f : 0.0f));
+        g.fillRect (box);
+        g.setColour (cyan.withAlpha (over ? 1.0f : 0.55f));
+        g.drawRect (box, 1.0f);
+    }
+    g.setColour (over || on ? text : muted);
+    g.setFont (sans (14.5f));
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().withTrimmedLeft (30), juce::Justification::centredLeft, 1, 0.85f);
+}
+
 juce::Font Look::getTextButtonFont (juce::TextButton& b, int h)
 {
     if (b.getProperties()["kind"].toString() == "section")
