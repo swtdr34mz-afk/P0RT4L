@@ -39,6 +39,7 @@ public:
     void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
     void drawScrollbar (juce::Graphics&, juce::ScrollBar&, int x, int y, int w, int h, bool vertical, int thumbStart,
                         int thumbSize, bool over, bool down) override;
+    void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
     int getDefaultScrollbarWidth() override { return 10; }
     void fillTextEditorBackground (juce::Graphics&, int w, int h, juce::TextEditor&) override;
     void drawTextEditorOutline (juce::Graphics&, int w, int h, juce::TextEditor&) override;
@@ -54,4 +55,7 @@ private:
 
 // a button: "solid" (filled cyan, black text - the main action), "ghost" (cyan outline) or "danger"
 void styleButton (juce::Button&, const char* kind);
+
+// the setting "show the release notes after an update" (on unless switched off)
+const char* const notesAfterUpdateKey = "notesAfterUpdate";
 } // namespace p0rt4l

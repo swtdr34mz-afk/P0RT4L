@@ -4,6 +4,7 @@
 #pragma once
 #include "Catalog.h"
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_data_structures/juce_data_structures.h>
 
 namespace p0rt4l
 {
@@ -16,8 +17,10 @@ struct NotesEntry
     juce::String page;                 // the GitHub page
 };
 
-// the window; `title` e.g. "RELEASE NOTES" or "UPDATED"
-void showReleaseNotes (juce::Component* centreAround, const juce::String& title, const std::vector<NotesEntry>& entries);
+// the window; `title` e.g. "RELEASE NOTES" or "WHAT'S NEW". With `settings` it has the tick "Show after every
+// update" (the setting notesAfterUpdateKey), so the window after updates can be switched off and on again.
+void showReleaseNotes (juce::Component* centreAround, const juce::String& title, const std::vector<NotesEntry>& entries,
+                       juce::PropertiesFile* settings = nullptr);
 
 // the notes' text (a little Markdown: headings, bullets, **bold**, `code`, [links]) as styled text - for the window
 // and the tests
