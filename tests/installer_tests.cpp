@@ -232,6 +232,24 @@ int main()
         CHECK (installer.install (broken, anyProgress).failed());
         CHECK (installer.find (p3).version == "1.2.0");
 
+        // the zip's whole folder dragged into the plugin folder (VST3\TESTSYNTH1-Windows\TESTSYNTH-1.vst3): found there
+        // too; an update puts it right in the plugin folder and the old copy and its folder (only the README left) go
+        CHECK_OK (installer.remove (p3));
+        installer.getManifestFile().deleteFile();
+        auto wrapper = places.vst3.getChildFile ("TESTSYNTH1-1.1.0-Windows");
+        makeBundle (wrapper, "TESTSYNTH-1.vst3", Kind::vst3, "1.1.0");
+        write (wrapper.getChildFile ("README.md"), "readme");
+        makeBundle (places.vst3.getChildFile ("Someone/Deeper"), "OTHER.vst3", Kind::vst3, "1.0");
+        auto nested = installer.find (p3);
+        CHECK (nested.any() && ! nested.byHub && nested.version == "1.1.0");
+        CHECK (nested.paths.contains (wrapper.getChildFile ("TESTSYNTH-1.vst3").getFullPathName()));
+        CHECK_OK (installer.install (p3, anyProgress));
+        CHECK (installer.find (p3).version == "1.2.0");
+        CHECK (places.vst3.getChildFile ("TESTSYNTH-1.vst3").isDirectory());
+        CHECK (! wrapper.exists());
+        CHECK (places.vst3.getChildFile ("Someone/Deeper/OTHER.vst3").isDirectory());   // (someone else's: untouched)
+        places.vst3.getChildFile ("Someone").deleteRecursively();
+
         // remove
         CHECK_OK (installer.remove (p3));
         CHECK (! installer.find (p3).any());
