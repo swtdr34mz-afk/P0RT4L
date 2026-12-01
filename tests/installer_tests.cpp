@@ -136,6 +136,21 @@ int main()
     }
     CHECK (normalise ("PROBLEM-12") == normalise ("PROBLEM 12"));
 
+    // release notes: the ones newer than the version installed, over several versions; an older list without them
+    {
+        Catalog c;
+        juce::String error;
+        CHECK (c.parse ("{\"plugins\": [ {\"id\": \"A\", \"version\": \"1.0.3\", \"notes\": \"three\", \"releases\": ["
+                        " {\"version\": \"1.0.3\", \"notes\": \"three\"}, {\"version\": \"v1.0.2\", \"notes\": \"two\"},"
+                        " {\"version\": \"1.0.1\", \"notes\": \"one\"} ] },"
+                        " {\"id\": \"B\", \"version\": \"2.0\", \"notes\": \"only the newest\"} ] }", error));
+        auto since = c.plugins[0].notesSince ("1.0.1");
+        CHECK (since.size() == 2 && since[0].version == "1.0.3" && since[1].version == "1.0.2");
+        CHECK (c.plugins[0].notesSince ({}).size() == 3);
+        CHECK (c.plugins[0].notesSince ("1.0.3").empty());
+        CHECK (c.plugins[1].releases.size() == 1 && c.plugins[1].releases[0].notes == "only the newest");
+    }
+
     // a list that is no list
     {
         Catalog c;

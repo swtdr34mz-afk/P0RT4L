@@ -4,6 +4,7 @@
 #include "Catalog.h"
 #include "Installer.h"
 #include "Look.h"
+#include "Notes.h"
 #include <juce_gui_extra/juce_gui_extra.h>
 
 namespace p0rt4l
@@ -36,6 +37,7 @@ public:
     void removePlugin (const juce::String& id);
     void stopPlugin (const juce::String& id);
     void startPlugin (const juce::String& id);
+    void showNotes (const juce::String& id);
     const Catalog& getCatalog() const { return catalog; }
     juce::Image imageFor (const juce::String& url);
 
@@ -66,6 +68,7 @@ private:
     void moveOldInstalls();
     bool movedOld = false;
     bool selfUpdating = false;
+    std::vector<NotesEntry> pendingNotes;   // (the updates done while others still run: shown together at the end)
     juce::StringArray launchArgs;
 
     Options options;
