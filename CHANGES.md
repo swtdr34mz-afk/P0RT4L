@@ -4,6 +4,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.3.6
+- **UPDATE ALL and the sections agree.** UPDATE ALL counts every section, the UPDATES tab only the open one, so an update under DRUMS or SWTD AUDIO was easy to miss. Now a section with updates shows the number on its button, e.g. DRUMS (1).
+
 ## 1.3.5
 - **Renamed plugins stay one plugin.** When a plugin gets a new name (NIQUE D0 is now SÜDPOL 1A), P0RT4L knows it is the same one: it shows as installed, and its next update replaces the old files instead of putting a second copy beside them.
 
