@@ -4,6 +4,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## 1.3.5
+- **Renamed plugins stay one plugin.** When a plugin gets a new name (NIQUE D0 is now SÜDPOL 1A), P0RT4L knows it is the same one: it shows as installed, and its next update replaces the old files instead of putting a second copy beside them.
+
 ## 1.3.4
 - **Plugins installed by hand are found in subfolders too.** The Windows downloads come as a folder (e.g. PROBLEM12-Windows); whoever dragged that whole folder into VST3 saw the plugin as not installed in P0RT4L. Now it is found there (up to two folders deep), and UPDATE puts the new version straight into the VST3 folder and clears out the old copy with its folder.
 

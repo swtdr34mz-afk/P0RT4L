@@ -649,6 +649,8 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
         offline = false;
         if (! fromCache)
             options.data.getChildFile ("hub.json").replaceWithText (json);
+        if (installer != nullptr)
+            installer->adoptRenamed (catalog.plugins);   /* (a renamed plugin keeps its installation) */
         rebuildRows();
         if (! fromCache)
             moveOldInstalls();
