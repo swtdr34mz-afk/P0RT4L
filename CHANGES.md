@@ -4,6 +4,9 @@ The newest first. To release a new version: raise the number in VERSION and put 
 "## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
 are built into it.
 
+## Unreleased
+- **Mac and Linux: install into the folders for all users.** Under FOLDERS each format now has an ALL USERS button (Mac: /Library/Audio/Plug-Ins/..., Linux: /usr/local/lib/...). P0RT4L then installs and updates there and asks for your password each time (the Mac's password window, pkexec on Linux). DEFAULT goes back to your own folders. (Windows already installs into C:\Program Files\Common Files.)
+
 ## 1.3.4
 - **Plugins installed by hand are found in subfolders too.** The Windows downloads come as a folder (e.g. PROBLEM12-Windows); whoever dragged that whole folder into VST3 saw the plugin as not installed in P0RT4L. Now it is found there (up to two folders deep), and UPDATE puts the new version straight into the VST3 folder and clears out the old copy with its folder.
 

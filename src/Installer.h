@@ -31,6 +31,9 @@ struct Places
     juce::File folderFor (Kind) const;
     juce::Array<Kind> kinds() const;    // the formats this system uses, and app
     juce::Array<Kind> pluginKinds() const;   // the same without app
+    // (Mac, Linux) the folder for all users of a format, chosen under FOLDERS with ALL USERS: P0RT4L asks for the
+    // administrator's password to write there. Windows: none (the plugins go into the system folder anyway)
+    static juce::File systemFolderFor (Kind);
 };
 
 struct Installed

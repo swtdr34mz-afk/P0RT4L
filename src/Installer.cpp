@@ -79,6 +79,30 @@ Places Places::defaults (const juce::File& home)
     return p;
 }
 
+juce::File Places::systemFolderFor (Kind k)
+{
+   #if JUCE_MAC
+    switch (k)
+    {
+        case Kind::vst3: return juce::File ("/Library/Audio/Plug-Ins/VST3");
+        case Kind::au:   return juce::File ("/Library/Audio/Plug-Ins/Components");
+        case Kind::clap: return juce::File ("/Library/Audio/Plug-Ins/CLAP");
+        default:         return {};
+    }
+   #elif JUCE_LINUX
+    switch (k)
+    {
+        case Kind::vst3: return juce::File ("/usr/local/lib/vst3");
+        case Kind::lv2:  return juce::File ("/usr/local/lib/lv2");
+        case Kind::clap: return juce::File ("/usr/local/lib/clap");
+        default:         return {};
+    }
+   #else
+    juce::ignoreUnused (k);
+    return {};
+   #endif
+}
+
 juce::File Places::folderFor (Kind k) const
 {
     switch (k)
@@ -474,7 +498,8 @@ static const char* deniedHint()
 }
 #endif
 
-// puts a bundle in place of target - in a folder P0RT4L may not write into on Windows: with admin rights
+// puts a bundle in place of target - in a folder P0RT4L may not write into: with admin rights (Windows: UAC, Mac: the
+// password window, Linux: pkexec)
 static juce::Result placeBundle (const juce::File& bundle, const juce::File& target)
 {
     auto dest = target.getParentDirectory();
@@ -494,7 +519,25 @@ static juce::Result placeBundle (const juce::File& bundle, const juce::File& tar
         return juce::Result::ok();
     return juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName() + "." + deniedHint());
    #else
-    return juce::Result::fail ("P0RT4L may not write into " + dest.getFullPathName() + ". Choose another folder under FOLDERS.");
+    // a folder for all users (chosen under FOLDERS): copied there with the administrator's permission - the Mac's
+    // password window (the paths as AppleScript's quoted form) or pkexec (the paths as arguments): no quoting can break it
+    auto failed = juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName()
+                                      + " (the password not given?). Try again, or choose another folder under FOLDERS.");
+   #if JUCE_MAC
+    auto lit = [] (const juce::String& t) { return "\"" + t.replace ("\\", "\\\\").replace ("\"", "\\\"") + "\""; };
+    auto q = [&] (const juce::File& f) { return "quoted form of " + lit (f.getFullPathName()); };
+    auto cmd = lit ("/bin/mkdir -p ") + " & " + q (dest) + " & " + lit (" && /bin/rm -rf ") + " & " + q (target)
+             + " & " + lit (" && /bin/cp -R ") + " & " + q (bundle) + " & " + lit (" ") + " & " + q (target)
+             + " & " + lit (" && (/usr/bin/xattr -dr com.apple.quarantine ") + " & " + q (target) + " & " + lit (" || true)");
+    auto script = "do shell script " + cmd + " with prompt " + lit ("P0RT4L wants to install " + target.getFileNameWithoutExtension()
+                                                                     + " into a folder for all users.")
+                  + " with administrator privileges";
+    auto r = runTool ({ "/usr/bin/osascript", "-e", script }, 300000);
+   #else
+    auto r = runTool ({ "pkexec", "/bin/sh", "-c", "mkdir -p \"$1\" && rm -rf \"$2\" && cp -R \"$3\" \"$2\"", "sh",
+                        dest.getFullPathName(), target.getFullPathName(), bundle.getFullPathName() }, 300000);
+   #endif
+    return r.wasOk() && target.exists() ? juce::Result::ok() : failed;
    #endif
 }
 
