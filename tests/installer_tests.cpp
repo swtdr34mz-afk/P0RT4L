@@ -408,6 +408,20 @@ int main()
    #endif
 
     root.deleteRecursively();
+    {   // a renamed plugin ("was"): what is installed under the old name becomes the new one's, once
+        Catalog c;
+        juce::String error;
+        CHECK (c.parse ("{ \"format\": 1, \"hub\": {}, \"plugins\": [ { \"id\": \"NEW-1\", \"name\": \"NEW 1\","
+                        " \"was\": [\"OLD-1\"], \"version\": \"1.0.0\", \"files\": {} } ] }", error));
+        CHECK (c.plugins.size() == 1 && c.plugins.front().was.contains ("OLD-1"));
+        installer.getManifestFile().getParentDirectory().createDirectory();
+        installer.getManifestFile().replaceWithText ("{ \"OLD-1\": { \"version\": \"0.9\", \"paths\": [] } }");
+        installer.adoptRenamed (c.plugins);
+        auto after = juce::JSON::parse (installer.getManifestFile());
+        CHECK (after.hasProperty ("NEW-1") && ! after.hasProperty ("OLD-1"));
+        CHECK (after["NEW-1"]["version"].toString() == "0.9");
+    }
+
     std::cout << checks - failures << " / " << checks << " checks passed" << std::endl;
     return failures == 0 ? 0 : 1;
 }

@@ -23,6 +23,7 @@ struct ReleaseNote
 struct PluginInfo
 {
     juce::String id;            // the repo name, e.g. PROBLEM-12 (also the key in installed.json)
+    juce::StringArray was;      // the names it had before (a renamed plugin: what is installed under them is its own)
     juce::String name;          // as on the card, e.g. PROBLEM 12
     juce::String description;
     juce::String image;         // URL of the panel picture
