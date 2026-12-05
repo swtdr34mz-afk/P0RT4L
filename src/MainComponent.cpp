@@ -666,6 +666,8 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
         offline = false;
         if (! fromCache)
             options.data.getChildFile ("hub.json").replaceWithText (json);
+        if (installer != nullptr)
+            installer->adoptRenamed (catalog.plugins);   /* (a renamed plugin keeps its installation) */
         rebuildRows();
         if (! fromCache)
             moveOldInstalls();
@@ -799,12 +801,13 @@ MainComponent::Section MainComponent::sectionOf (const PluginInfo& p)
 void MainComponent::refreshCounts()
 {
     int nAll = 0, nInst = 0, nUpd = 0, nUpdEverywhere = 0;
-    int nIn[4] = { 0, 0, 0, 0 };
+    int nIn[4] = { 0, 0, 0, 0 }, updIn[4] = { 0, 0, 0, 0 };
     for (auto* r : rows)
     {
         auto upd = r->installed.any() && r->status() == PluginRow::Status::update;
         nUpdEverywhere += upd ? 1 : 0;
         ++nIn[(int) sectionOf (r->info)];
+        updIn[(int) sectionOf (r->info)] += upd ? 1 : 0;
         if (sectionOf (r->info) != section)
             continue;
         ++nAll;
@@ -819,8 +822,16 @@ void MainComponent::refreshCounts()
     updateAllButton.setEnabled (nUpdEverywhere > 0);
     styleButton (updateAllButton, nUpdEverywhere > 0 ? "solid" : "ghost");
     updateAllButton.setButtonText (nUpdEverywhere > 0 ? "UPDATE ALL (" + juce::String (nUpdEverywhere) + ")" : "ALL UP TO DATE");
-    // (a section without anything in it: hidden - FX until the first effect is out)
+    // a section with updates says so on its button (UPDATE ALL counts all sections, the UPDATES tab only this one)
+    const char* sectionNames[] = { "SYNTHS", "DRUMS", "FX", "SWTD AUDIO" };
     bool changed = false;
+    for (int i = 0; i < 4; ++i)
+    {
+        auto text = juce::String (sectionNames[i]) + (updIn[i] > 0 ? " (" + juce::String (updIn[i]) + ")" : juce::String());
+        changed = changed || sectionButtons()[i]->getButtonText() != text;
+        sectionButtons()[i]->setButtonText (text);
+    }
+    // (a section without anything in it: hidden - FX until the first effect is out)
     for (int i = 1; i < 4; ++i)
     {
         auto show = nIn[i] > 0 || (int) section == i;

@@ -96,6 +96,9 @@ bool Catalog::parse (const juce::String& json, juce::String& error)
                 if (info.id.isEmpty())
                     continue;
                 info.name = p.getProperty ("name", info.id).toString();
+                if (auto* w = p.getProperty ("was", {}).getArray())
+                    for (auto& old : *w)
+                        info.was.add (old.toString());
                 info.description = p.getProperty ("description", {}).toString();
                 info.image = p.getProperty ("image", {}).toString();
                 info.version = p.getProperty ("version", {}).toString().trimCharactersAtStart ("vV");

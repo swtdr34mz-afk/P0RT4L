@@ -61,6 +61,9 @@ public:
     // removes every copy it finds; a copy in a system folder (put there by hand or by a .pkg "for all users") is
     // removed with the administrator's permission: the system asks for it (Windows UAC, the Mac's password, pkexec)
     juce::Result remove (const PluginInfo&);
+    // a plugin that got a new name: what is installed under an old name becomes its own (once), so its next update
+    // replaces the old files instead of putting a second copy beside them
+    void adoptRenamed (const std::vector<PluginInfo>&);
 
     // true if one of these is in a folder P0RT4L may not change on its own (removing it will ask for permission)
     static bool needsAdmin (const juce::StringArray& paths);
