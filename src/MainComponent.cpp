@@ -337,6 +337,20 @@ public:
             };
             addAndMakeVisible (row->change);
             addAndMakeVisible (row->reset);
+            // (Mac, Linux) ALL USERS: the system's folder for this format; P0RT4L asks for the password to install there
+            auto system = Places::systemFolderFor (k);
+            if (system != juce::File())
+            {
+                styleButton (row->allUsers, "ghost");
+                row->allUsers.onClick = [this, row, system]
+                {
+                    settings.setValue ("folder." + kindName (row->kind), system.getFullPathName());
+                    settings.saveIfNeeded();
+                    onChange();
+                    repaint();
+                };
+                addAndMakeVisible (row->allUsers);
+            }
         }
         addAndMakeVisible (afterUpdate);
         afterUpdate.setMouseCursor (juce::MouseCursor::PointingHandCursor);
@@ -353,7 +367,7 @@ public:
             if (auto* dw = findParentComponentOfClass<juce::DialogWindow>())
                 dw->exitModalState (0);
         };
-        setSize (640, 130 + rows.size() * 64);
+        setSize (740, 130 + rows.size() * 64);
     }
 
     void paint (juce::Graphics& g) override
@@ -370,8 +384,8 @@ public:
         g.drawFittedText ("The folders every DAW looks into. For Program Files, Windows asks once for the rights. "
                           "APPS: the SWTD AUDIO programs.",
        #else
-        g.drawFittedText ("Your own folders: no admin rights needed. Most DAWs look there by themselves; "
-                          "if yours does not, add the folder in its plugin settings. APPS: the SWTD AUDIO programs.",
+        g.drawFittedText ("Your own folders: no admin rights needed. ALL USERS: the system's folders - P0RT4L asks for "
+                          "your password when it installs there. APPS: the SWTD AUDIO programs.",
        #endif
                           20, 42, getWidth() - 40, 40, juce::Justification::topLeft, 2, 1.0f);
         for (auto* row : rows)
@@ -383,7 +397,8 @@ public:
             auto folder = current (row->kind);
             g.setColour (folder == def.folderFor (row->kind) ? tag : warn);
             g.setFont (look.mono (12.5f));
-            g.drawFittedText (tilde (folder, home), 84, y, row->change.getX() - 96, 30, juce::Justification::centredLeft, 2, 0.8f);
+            auto left = row->allUsers.isVisible() ? row->allUsers.getX() : row->change.getX();
+            g.drawFittedText (tilde (folder, home), 84, y, left - 96, 30, juce::Justification::centredLeft, 2, 0.8f);
         }
     }
 
@@ -394,6 +409,8 @@ public:
         {
             row->reset.setBounds (getWidth() - 20 - 96, y, 96, 30);
             row->change.setBounds (getWidth() - 20 - 96 - 8 - 96, y, 96, 30);
+            if (row->allUsers.isVisible())
+                row->allUsers.setBounds (row->change.getX() - 8 - 96, y, 96, 30);
             y += 64;
         }
         done.setBounds (getWidth() - 20 - 110, getHeight() - 52, 110, 34);
@@ -410,7 +427,7 @@ private:
     struct Row
     {
         Kind kind = Kind::vst3;
-        juce::TextButton change { "CHANGE" }, reset { "DEFAULT" };
+        juce::TextButton change { "CHANGE" }, reset { "DEFAULT" }, allUsers { "ALL USERS" };
     };
 
     void choose (Row& row)
