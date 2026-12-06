@@ -169,6 +169,21 @@ static juce::StringArray namesOf (const PluginInfo& p)
     auto id = normalise (p.id);
     if (id.endsWith ("VST") && id.length() > 3)
         addName (id.dropLastCharacters (3));
+    // the names a plugin had before it was renamed: their bundles are found as its own, so an update takes them out
+    // (else the DAW keeps the old AU/VST3 next to the new one, and an old AU name opens the new plugin)
+    static const std::pair<const char*, const char*> former[] = {
+        { "F1VE", "FAKE5" },          { "F1VE", "FAKE 5" },        { "SCH1T", "GALA SH-1T" },
+        { "JEIN", "JD-NEIN" },        { "YR-1998", "JP8888" },     { "YR-1998", "ACHTACHT" },
+        { "SUEDPOL-1A", "NIQUE D0" }, { "PIPAPO", "PEEK" },        { "DURST", "HYDRATE" },
+        { "HERRIN", "ULIS-DMNA" },    { "PROBLEM 6", "PROPHET 67" }, { "PROBLEM 6", "PROPHETIC 6" },
+        { "KONSEQUENT 73", "KONSEQUENT 37" }, { "OASE", "DROMEDAR" }, { "SOLARIUM-23A", "SOLARIS-23" } };
+    auto name = normalise (p.name);
+    for (auto& [now, before] : former)
+    {
+        auto k = normalise (now);
+        if (k == name || k == id || (k == "SUEDPOL1A" && name == "SUDPOL1A"))
+            addName (before);
+    }
     return n;
 }
 
