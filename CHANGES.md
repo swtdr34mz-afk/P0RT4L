@@ -5,6 +5,7 @@ The newest first. To release a new version: raise the number in VERSION and put 
 are built into it.
 
 ## Unreleased
+- Fix: renamed plugins (FAKE5, GALA SH-1T, JD-NEIN, JP8888/ACHTACHT, NIQUE D0, PEEK, HYDRATE, ULIS-DMNA, PROPHET 67, KONSEQUENT 37, DROMEDAR, SOLARIS-23) - an update now takes out the old AU/VST3 under the old name, so the DAW no longer shows both. (Thanks irishmoss413 for the report!)
 - **Mac and Linux: install into the folders for all users.** Under FOLDERS each format now has an ALL USERS button (Mac: /Library/Audio/Plug-Ins/..., Linux: /usr/local/lib/...). P0RT4L then installs and updates there and asks for your password each time (the Mac's password window, pkexec on Linux). DEFAULT goes back to your own folders. (Windows already installs into C:\Program Files\Common Files.)
 
 ## 1.3.4

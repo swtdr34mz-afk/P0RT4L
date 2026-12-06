@@ -249,6 +249,19 @@ int main()
         CHECK (! wrapper.exists());
         CHECK (places.vst3.getChildFile ("Someone/Deeper/OTHER.vst3").isDirectory());   // (someone else's: untouched)
         places.vst3.getChildFile ("Someone").deleteRecursively();
+        {
+            // a renamed plugin: the bundle with its old name is found as its own (and an update takes it out)
+            PluginInfo yr;
+            yr.id = "YR-1998";
+            yr.name = "YR-1998";
+            makeBundle (places.vst3, "ACHTACHT.vst3", Kind::vst3, "1.0");
+            makeBundle (places.vst3, "OTHER.vst3", Kind::vst3, "1.0");
+            auto old = installer.find (yr);
+            CHECK (old.paths.contains (places.vst3.getChildFile ("ACHTACHT.vst3").getFullPathName()));
+            CHECK (! old.paths.contains (places.vst3.getChildFile ("OTHER.vst3").getFullPathName()));
+            places.vst3.getChildFile ("ACHTACHT.vst3").deleteRecursively();
+            places.vst3.getChildFile ("OTHER.vst3").deleteRecursively();
+        }
 
         // remove
         CHECK_OK (installer.remove (p3));
