@@ -261,6 +261,24 @@ void Installer::setPlaces (const Places& p)
     places = p;
 }
 
+void Installer::adoptRenamed (const std::vector<PluginInfo>& plugins)
+{
+    const juce::ScopedLock sl (lock);
+    auto m = loadManifest();
+    auto* o = m.getDynamicObject();
+    bool changed = false;
+    for (auto& p : plugins)
+        for (auto& old : p.was)
+            if (o != nullptr && ! o->hasProperty (p.id) && o->hasProperty (old))
+            {
+                o->setProperty (p.id, o->getProperty (old));
+                o->removeProperty (old);
+                changed = true;
+            }
+    if (changed)
+        saveManifest (m);
+}
+
 juce::var Installer::loadManifest() const
 {
     auto v = juce::JSON::parse (getManifestFile());

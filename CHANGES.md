@@ -4,6 +4,7 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- **UPDATE ALL and the sections agree.** UPDATE ALL counts every section, the UPDATES tab only the open one, so an update under DRUMS or SWTD AUDIO was easy to miss. Now a section with updates shows the number on its button, e.g. DRUMS (1).
 
 ## 1.5.0
 - VST3 (and CLAP) now go into a folder of their own: VST3/SWTDR34MZ. What P0RT4L put right into VST3 before is moved over by itself; other copies there are replaced on the next update, so your DAW never sees a plugin twice. Projects keep working (worst case: one plugin rescan). Idea by AndrewS.
