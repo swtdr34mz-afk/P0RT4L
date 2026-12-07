@@ -171,6 +171,12 @@ int main()
     places.alsoLook = { system };
     Installer installer (data, places);
     CHECK (places.vst3.isAChildOf (home));
+    CHECK (places.vst3.getFileName() == "SWTDR34MZ" && places.moveFrom.contains (places.vst3.getParentDirectory()));
+    {
+        auto again = places;            // (once is enough: never VST3/SWTDR34MZ/SWTDR34MZ)
+        again.useOwnFolders();
+        CHECK (again.vst3 == places.vst3);
+    }
 
     for (bool tgz : { false, true })
     {
@@ -417,6 +423,48 @@ int main()
         }
         ::chmod (system.getFullPathName().toRawUTF8(), 0755);
         installer.deleteAsAdmin = nullptr;
+    }
+   #endif
+
+   #if ! JUCE_WINDOWS
+    // right in VST3 (an older P0RT4L, a .pkg) and owned by the system: the folder is writable (an admin on the Mac), the
+    // bundle's insides are not. Not half emptied by hand, but replaced with the administrator's permission
+    {
+        std::cout << "--- old copy owned by the system" << std::endl;
+        auto base = places.vst3.getParentDirectory();
+        auto pl = places;
+        pl.alsoLook.add (base);
+        Installer inst (data, pl);
+        auto a = makeRelease (root, "2.1.0", "TESTSYNTH 1", false);
+        auto p = pluginOf (catalogJson ("2.1.0", a));
+        auto old = base.getChildFile ("TESTSYNTH 1.vst3");
+        makeBundle (base, old.getFileName(), Kind::vst3, "2.0.0");
+        auto contents = old.getChildFile ("Contents");
+        ::chmod (contents.getFullPathName().toRawUTF8(), 0555);
+        if (canWriteIn (contents))
+            std::cout << "(running as an administrator: skipped)" << std::endl;
+        else
+        {
+            CHECK (inst.find (p).paths.contains (old.getFullPathName()));
+            CHECK (Installer::needsAdmin (inst.find (p).paths));
+            juce::StringArray asked;
+            inst.deleteAsAdmin = [&] (const juce::StringArray& paths, const juce::String&)
+            {
+                asked = paths;
+                ::chmod (contents.getFullPathName().toRawUTF8(), 0755);
+                for (auto& path : paths)
+                    juce::File (path).deleteRecursively();
+                return juce::Result::ok();
+            };
+            CHECK_OK (inst.install (p, anyProgress));
+            CHECK (asked == juce::StringArray (old.getFullPathName()));
+            CHECK (! old.exists());
+            CHECK (pl.vst3.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+            CHECK_OK (inst.remove (p));
+            CHECK (! inst.find (p).any());
+        }
+        ::chmod (contents.getFullPathName().toRawUTF8(), 0755);
+        old.deleteRecursively();
     }
    #endif
 

@@ -4,6 +4,8 @@
 //   Windows  VST3  C:\Program Files\Common Files\VST3  (where every DAW looks; Windows asks once for the rights)
 //   Mac      VST3  ~/Library/Audio/Plug-Ins/VST3      AU  ~/Library/Audio/Plug-Ins/Components
 //   Linux    VST3  ~/.vst3                            LV2 ~/.lv2
+// VST3 and CLAP in a folder of their own inside it (VST3\SWTDR34MZ): every DAW looks in there too, and the folder stays
+// tidy. (AU and LV2 not: the Mac and many LV2 hosts look only right in their folder.)
 // (CLAP, if a plugin ever has one: the CLAP folder of the system.) The standalone apps are left out: the hub is for
 // the DAW. What P0RT4L installed is written down in installed.json (in its settings folder), with the version; a
 // plugin put there by hand is found too (by its name and the swtdr34mz in its bundle) and its version read from it.
@@ -28,6 +30,10 @@ struct Places
 
     // this computer's folders; home is the user's home folder (a made-up one in the tests)
     static Places defaults (const juce::File& home);
+    // VST3 and CLAP into the folder SWTDR34MZ inside the one chosen (unless it already is that folder); what an older
+    // P0RT4L put right in the chosen folder is moved in there, what someone else put there is still found
+    static constexpr const char* ownFolder = "SWTDR34MZ";
+    void useOwnFolders();
     juce::File folderFor (Kind) const;
     juce::Array<Kind> kinds() const;    // the formats this system uses, and app
     juce::Array<Kind> pluginKinds() const;   // the same without app
@@ -62,7 +68,8 @@ public:
     // removed with the administrator's permission: the system asks for it (Windows UAC, the Mac's password, pkexec)
     juce::Result remove (const PluginInfo&);
 
-    // true if one of these is in a folder P0RT4L may not change on its own (removing it will ask for permission)
+    // true if P0RT4L may not delete one of these on its own (in a folder for all users, or a bundle a .pkg left there
+    // that belongs to the system): removing it will ask for permission
     static bool needsAdmin (const juce::StringArray& paths);
     // how the copies in system folders are deleted with the administrator's permission (the tests put a stand-in here)
     std::function<juce::Result (const juce::StringArray& paths, const juce::String& name)> deleteAsAdmin;

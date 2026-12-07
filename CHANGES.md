@@ -5,6 +5,10 @@ into main the release is made by itself (auto-release.yml) and the downloads are
 
 ## Unreleased
 
+[minor]
+- VST3 (and CLAP) now go into a folder of their own: VST3/SWTDR34MZ. What P0RT4L put right into VST3 before is moved over by itself; other copies there are replaced on the next update, so your DAW never sees a plugin twice. Projects keep working (worst case: one plugin rescan). Idea by AndrewS.
+- Mac, ALL USERS: plugins a .pkg installed could not be updated or removed ("The old ….component could not be replaced"). P0RT4L now asks for the password and replaces or removes them. Thanks Zelman.
+
 ## 1.4.0
 - Fix: renamed plugins (FAKE5, GALA SH-1T, JD-NEIN, JP8888/ACHTACHT, NIQUE D0, PEEK, HYDRATE, ULIS-DMNA, PROPHET 67, KONSEQUENT 37, DROMEDAR, SOLARIS-23) - an update now takes out the old AU/VST3 under the old name, so the DAW no longer shows both. (Thanks irishmoss413 for the report!)
 - **Mac and Linux: install into the folders for all users.** Under FOLDERS each format now has an ALL USERS button (Mac: /Library/Audio/Plug-Ins/..., Linux: /usr/local/lib/...). P0RT4L then installs and updates there and asks for your password each time (the Mac's password window, pkexec on Linux). DEFAULT goes back to your own folders. (Windows already installs into C:\Program Files\Common Files.)
