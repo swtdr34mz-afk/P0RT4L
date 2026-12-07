@@ -1,4 +1,7 @@
 #include "Installer.h"
+#if ! JUCE_WINDOWS
+ #include <unistd.h>
+#endif
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
   #define NOMINMAX
@@ -76,7 +79,20 @@ Places Places::defaults (const juce::File& home)
     p.apps = home.getChildFile (".local/opt/swtd-audio");
     p.menuEntries = home.getChildFile (".local/share/applications");
    #endif
+    p.useOwnFolders();
     return p;
+}
+
+void Places::useOwnFolders()
+{
+    for (auto* f : { &vst3, &clap })
+        if (*f != juce::File() && f->getFileName() != ownFolder)
+        {
+            auto base = *f;
+            *f = base.getChildFile (ownFolder);
+            moveFrom.addIfNotAlreadyThere (base);
+            alsoLook.addIfNotAlreadyThere (base);
+        }
 }
 
 juce::File Places::systemFolderFor (Kind k)
@@ -169,6 +185,21 @@ static juce::StringArray namesOf (const PluginInfo& p)
     auto id = normalise (p.id);
     if (id.endsWith ("VST") && id.length() > 3)
         addName (id.dropLastCharacters (3));
+    // the names a plugin had before it was renamed: their bundles are found as its own, so an update takes them out
+    // (else the DAW keeps the old AU/VST3 next to the new one, and an old AU name opens the new plugin)
+    static const std::pair<const char*, const char*> former[] = {
+        { "F1VE", "FAKE5" },          { "F1VE", "FAKE 5" },        { "SCH1T", "GALA SH-1T" },
+        { "JEIN", "JD-NEIN" },        { "YR-1998", "JP8888" },     { "YR-1998", "ACHTACHT" },
+        { "SUEDPOL-1A", "NIQUE D0" }, { "PIPAPO", "PEEK" },        { "DURST", "HYDRATE" },
+        { "HERRIN", "ULIS-DMNA" },    { "PROBLEM 6", "PROPHET 67" }, { "PROBLEM 6", "PROPHETIC 6" },
+        { "KONSEQUENT 73", "KONSEQUENT 37" }, { "OASE", "DROMEDAR" }, { "SOLARIUM-23A", "SOLARIS-23" } };
+    auto name = normalise (p.name);
+    for (auto& [now, before] : former)
+    {
+        auto k = normalise (now);
+        if (k == name || k == id || (k == "SUEDPOL1A" && name == "SUDPOL1A"))
+            addName (before);
+    }
     return n;
 }
 
@@ -267,7 +298,7 @@ juce::Array<juce::File> Installer::lookIn (Kind k) const
         dirs.add (mine);
     auto ext = extensionOf (k);
     for (auto& d : places.alsoLook)
-        if (d.getFileName().equalsIgnoreCase (ext.substring (1)) || (k == Kind::au && d.getFileName() == "Components")
+        if (d.getFileName().trimCharactersAtStart (".").equalsIgnoreCase (ext.substring (1)) || (k == Kind::au && d.getFileName() == "Components")
             || (k == Kind::app && d.getFileName() == "Applications"))
             dirs.addIfNotAlreadyThere (d);
     return dirs;
@@ -516,13 +547,38 @@ static const char* deniedHint()
 }
 #endif
 
+// (Mac, Linux) P0RT4L may delete the whole bundle itself: every folder in it is writable for us. A bundle a .pkg put
+// there "for all users" belongs to the system, even in a folder an administrator may write into
+// (/Library/Audio/Plug-Ins/Components): deleting it plainly would only half empty it
+static bool canDeleteTree (const juce::File& f)
+{
+   #if JUCE_WINDOWS
+    juce::ignoreUnused (f);
+    return true;
+   #else
+    if (! f.isDirectory() || f.isSymbolicLink())
+        return true;
+    if (::access (f.getFullPathName().toRawUTF8(), W_OK) != 0)
+        return false;
+    for (auto& d : f.findChildFiles (juce::File::findDirectories, true))
+        if (! d.isSymbolicLink() && ::access (d.getFullPathName().toRawUTF8(), W_OK) != 0)
+            return false;
+    return true;
+   #endif
+}
+
+static bool mayDelete (const juce::File& f)
+{
+    return canWriteIn (f.getParentDirectory()) && canDeleteTree (f);
+}
+
 // puts a bundle in place of target - in a folder P0RT4L may not write into: with admin rights (Windows: UAC, Mac: the
 // password window, Linux: pkexec)
 static juce::Result placeBundle (const juce::File& bundle, const juce::File& target)
 {
     auto dest = target.getParentDirectory();
     dest.createDirectory();
-    if (canWriteIn (dest))
+    if (canWriteIn (dest) && (! target.exists() || canDeleteTree (target)))
     {
         if (target.exists() && ! target.deleteRecursively())
             return juce::Result::fail ("The old " + target.getFileName() + " could not be replaced. Is a DAW open that uses it? Close it and try again.");
@@ -563,7 +619,7 @@ static bool deleteBundle (const juce::File& f)
 {
     if (! f.exists())
         return true;
-    if (canWriteIn (f.getParentDirectory()))
+    if (mayDelete (f))
         return f.deleteRecursively();
    #if JUCE_WINDOWS
     if (grantFolder (f.getParentDirectory()))
@@ -744,6 +800,8 @@ juce::Result Installer::move (const PluginInfo& p)
     return result;
 }
 
+static juce::Result deleteWithPermission (const juce::StringArray& paths, const juce::String& name);
+
 juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
 {
     auto file = p.fileFor (thisSystem());
@@ -756,22 +814,6 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
         pl = places;
     }
     auto before = find (p);
-
-    // a copy in a system folder that P0RT4L may not change: say so first, or the DAW would see two
-    for (auto& path : before.paths)
-    {
-        juce::File f (path);
-        bool inMine = false;
-        for (auto k : pl.kinds())
-            if (f.getParentDirectory() == pl.folderFor (k))
-                inMine = true;
-       #if JUCE_WINDOWS
-        inMine = true;     // (P0RT4L asks Windows for the rights)
-       #endif
-        if (! inMine && ! canWriteIn (f.getParentDirectory()))
-            return juce::Result::fail (p.name + " is also installed in " + f.getParentDirectory().getFullPathName()
-                                       + ", where P0RT4L may not change anything. Delete it there once, then try again.");
-    }
 
     auto work = data.getChildFile ("downloads").getChildFile (juce::File::createLegalFileName (p.id));
     work.deleteRecursively();
@@ -874,7 +916,9 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
    #endif
     juce::ignoreUnused (newAu);
 
-    // what was there before and is not part of the new one (a bundle that got a new name): out
+    // what was there before and is not part of the new one (a bundle that got a new name, a copy right in VST3 or one a
+    // .pkg put into a folder for all users): out - what P0RT4L may not delete itself with the administrator's permission
+    juce::StringArray locked;
     for (auto& old : before.paths)
         if (! installed.contains (old))
         {
@@ -882,7 +926,18 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
             auto parent = f.getParentDirectory();
             if (deleteBundle (f))
                 removeEmptyWrapper (parent, pl);
+            else if (f.exists() && ! f.getFileName().endsWith (".app") && ! f.getFileName().endsWith (".desktop"))
+                locked.add (old);
         }
+    juce::String leftOver;
+    if (! locked.isEmpty())
+    {
+        auto r = deleteAsAdmin ? deleteAsAdmin (locked, p.name) : deleteWithPermission (locked, p.name);
+        juce::ignoreUnused (r);
+        for (auto& old : locked)
+            if (juce::File (old).exists())
+                leftOver = old;
+    }
 
     {
         const juce::ScopedLock sl (lock);
@@ -901,6 +956,9 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
         saveManifest (m);
     }
     progress (1.0, "Installed");
+    if (leftOver.isNotEmpty())
+        return juce::Result::fail ("Installed, but an old copy is still in " + juce::File (leftOver).getParentDirectory().getFullPathName()
+                                   + " (the permission not given?) - your DAW sees it twice. Press REINSTALL and allow it, or delete it there.");
     return juce::Result::ok();
 }
 
@@ -909,7 +967,7 @@ bool Installer::needsAdmin (const juce::StringArray& paths)
     for (auto& path : paths)
     {
         juce::File f (path);
-        if (f.exists() && ! canWriteIn (f.getParentDirectory()))
+        if (f.exists() && ! mayDelete (f))
             return true;
     }
     return false;
@@ -959,7 +1017,7 @@ juce::Result Installer::remove (const PluginInfo& p)
             continue;
         // (in a folder it may not change, plainly not even tried: that would empty the bundle and leave its shell
         // behind - on Windows the folder is made writable once (the UAC question), elsewhere the step below asks)
-        if (! (canWriteIn (f.getParentDirectory()) ? f.deleteRecursively() : deleteBundle (f)))
+        if (! deleteBundle (f))
             stuck.add (f.getFullPathName());
     }
 
@@ -969,7 +1027,7 @@ juce::Result Installer::remove (const PluginInfo& p)
     for (auto& path : stuck)
     {
         juce::File f (path);
-        if (canWriteIn (f.getParentDirectory()))
+        if (mayDelete (f))
             continue;
         bool inPlace = false;
         for (auto k : places.kinds())
@@ -999,7 +1057,7 @@ juce::Result Installer::remove (const PluginInfo& p)
     if (! stuck.isEmpty())
     {
         auto f = juce::File (stuck[0]);
-        if (! canWriteIn (f.getParentDirectory()))
+        if (! mayDelete (f))
             return juce::Result::fail ("Not removed: " + f.getFileName() + " is in " + f.getParentDirectory().getFullPathName()
                                        + ", a folder for all users, and the permission to change it was not given"
                                        + (adminError.isNotEmpty() ? " (" + adminError.getLastCharacters (120) + ")" : juce::String())

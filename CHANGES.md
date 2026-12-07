@@ -1,13 +1,18 @@
 # P0RT4L – changes
 
-The newest first. To release a new version: raise the number in VERSION and put its notes here under
-"## <the new number>". After the merge into main the release is made by itself (auto-release.yml) and the downloads
-are built into it.
+The newest first. Pull requests write their notes under "## Unreleased" and leave VERSION alone: after the merge
+into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
-## 1.3.6
+## Unreleased
 - **UPDATE ALL and the sections agree.** UPDATE ALL counts every section, the UPDATES tab only the open one, so an update under DRUMS or SWTD AUDIO was easy to miss. Now a section with updates shows the number on its button, e.g. DRUMS (1).
+
+## 1.5.0
+- VST3 (and CLAP) now go into a folder of their own: VST3/SWTDR34MZ. What P0RT4L put right into VST3 before is moved over by itself; other copies there are replaced on the next update, so your DAW never sees a plugin twice. Projects keep working (worst case: one plugin rescan). Idea by AndrewS.
+- Mac, ALL USERS: plugins a .pkg installed could not be updated or removed ("The old ….component could not be replaced"). P0RT4L now asks for the password and replaces or removes them. Thanks Zelman.
+
+## 1.4.0
+- Fix: renamed plugins (FAKE5, GALA SH-1T, JD-NEIN, JP8888/ACHTACHT, NIQUE D0, PEEK, HYDRATE, ULIS-DMNA, PROPHET 67, KONSEQUENT 37, DROMEDAR, SOLARIS-23) - an update now takes out the old AU/VST3 under the old name, so the DAW no longer shows both. (Thanks irishmoss413 for the report!)
 - **Mac and Linux: install into the folders for all users.** Under FOLDERS each format now has an ALL USERS button (Mac: /Library/Audio/Plug-Ins/..., Linux: /usr/local/lib/...). P0RT4L then installs and updates there and asks for your password each time (the Mac's password window, pkexec on Linux). DEFAULT goes back to your own folders. (Windows already installs into C:\Program Files\Common Files.)
-- **Renamed plugins stay one plugin.** When a plugin gets a new name (NIQUE D0 is now SÜDPOL 1A), P0RT4L knows it is the same one: it shows as installed, and its next update replaces the old files instead of putting a second copy beside them.
 
 ## 1.3.4
 - **Plugins installed by hand are found in subfolders too.** The Windows downloads come as a folder (e.g. PROBLEM12-Windows); whoever dragged that whole folder into VST3 saw the plugin as not installed in P0RT4L. Now it is found there (up to two folders deep), and UPDATE puts the new version straight into the VST3 folder and clears out the old copy with its folder.
