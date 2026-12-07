@@ -5,7 +5,7 @@ into main the release is made by itself (auto-release.yml) and the downloads are
 
 ## Unreleased
 
-[minor]
+## 1.5.0
 - VST3 (and CLAP) now go into a folder of their own: VST3/SWTDR34MZ. What P0RT4L put right into VST3 before is moved over by itself; other copies there are replaced on the next update, so your DAW never sees a plugin twice. Projects keep working (worst case: one plugin rescan). Idea by AndrewS.
 - Mac, ALL USERS: plugins a .pkg installed could not be updated or removed ("The old ….component could not be replaced"). P0RT4L now asks for the password and replaces or removes them. Thanks Zelman.
 
