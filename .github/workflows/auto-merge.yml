@@ -31,8 +31,8 @@ jobs:
           gh api "repos/$REPO/issues/$pr/labels" --jq '.[].name' | grep -qx automerge || { echo "#$pr: no automerge label"; exit 0; }
           head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)
           [ "$head" = "$SHA" ] || { echo "#$pr has newer commits than this build"; exit 0; }
-          mac=$(gh api "repos/$REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.name | test("mac"; "i")) | .conclusion] | join(",")')
-          [ "$mac" = "success" ] || { echo "#$pr: the Mac build did not run in this build (label mac) - not merged"; exit 0; }
+          mac=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?per_page=50" --jq '[.jobs[] | select((.name | test("macOS")) and .conclusion == "success")] | length')
+          [ "$mac" -gt 0 ] || { echo "#$pr: the Mac build did not run in this build (label mac) - not merged"; exit 0; }
           gh pr merge "$pr" --repo "$REPO" --merge
           echo "merged #$pr"
           gh workflow run auto-release.yml --repo "$REPO" --ref main || true
