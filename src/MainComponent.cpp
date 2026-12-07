@@ -600,6 +600,7 @@ Places MainComponent::folders() const
             case Kind::app:  p.apps = juce::File (v); break;
         }
     }
+    p.useOwnFolders();
     return p;
 }
 
