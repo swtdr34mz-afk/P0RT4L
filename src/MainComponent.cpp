@@ -538,19 +538,18 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
     {
         juce::PopupMenu m;
         m.addItem (1, "NEWEST", true, sort == Sort::newest);
-        m.addItem (2, "MOST DOWNLOADED", true, sort == Sort::downloads);
         m.addItem (3, "A - Z", true, sort == Sort::name);
         juce::Component::SafePointer<MainComponent> safe (this);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&sortButton).withMinimumWidth (sortButton.getWidth()),
                          [safe] (int r)
                          {
                              if (safe != nullptr && r > 0)
-                                 safe->setSort (r == 2 ? Sort::downloads : r == 3 ? Sort::name : Sort::newest);
+                                 safe->setSort (r == 3 ? Sort::name : Sort::newest);
                          });
     };
     addAndMakeVisible (sortButton);
     auto saved = settings.getValue ("sort");
-    setSort (saved == "downloads" ? Sort::downloads : saved == "name" ? Sort::name : Sort::newest);
+    setSort (saved == "name" ? Sort::name : Sort::newest);
 
     viewport.setViewedComponent (&listHolder, false);
     viewport.setScrollBarsShown (true, false);
@@ -852,7 +851,7 @@ void MainComponent::layoutRows()
     const int h = 176, gap = 12;
     auto q = search.getText().trim();
 
-    // the order: NEWEST (the newest release first), MOST DOWNLOADED or A-Z; what has no download for this
+    // the order: NEWEST (the newest release first) or A-Z; what has no download for this
     // system always at the end
     std::vector<PluginRow*> sorted (rows.begin(), rows.end());
     auto when = [] (const PluginRow* r)
@@ -865,7 +864,6 @@ void MainComponent::layoutRows()
             return a->canUse();
         switch (sort)
         {
-            case Sort::downloads: if (a->info.downloads != b->info.downloads) return a->info.downloads > b->info.downloads; break;
             case Sort::name:      return a->info.name.compareNatural (b->info.name) < 0;
             case Sort::newest:    break;
         }
@@ -893,8 +891,8 @@ void MainComponent::layoutRows()
 void MainComponent::setSort (Sort s)
 {
     sort = s;
-    sortButton.setButtonText (juce::String ("SORT: ") + (s == Sort::downloads ? "MOST DOWNLOADED" : s == Sort::name ? "A - Z" : "NEWEST"));
-    settings.setValue ("sort", s == Sort::downloads ? "downloads" : s == Sort::name ? "name" : "newest");
+    sortButton.setButtonText (juce::String ("SORT: ") + (s == Sort::name ? "A - Z" : "NEWEST"));
+    settings.setValue ("sort", s == Sort::name ? "name" : "newest");
     layoutRows();
     viewport.setViewPosition (0, 0);
 }
