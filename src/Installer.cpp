@@ -192,7 +192,10 @@ static juce::StringArray namesOf (const PluginInfo& p)
         { "JEIN", "JD-NEIN" },        { "YR-1998", "JP8888" },     { "YR-1998", "ACHTACHT" },
         { "SUEDPOL-1A", "NIQUE D0" }, { "PIPAPO", "PEEK" },        { "DURST", "HYDRATE" },
         { "HERRIN", "ULIS-DMNA" },    { "PROBLEM 6", "PROPHET 67" }, { "PROBLEM 6", "PROPHETIC 6" },
-        { "KONSEQUENT 73", "KONSEQUENT 37" }, { "OASE", "DROMEDAR" }, { "SOLARIUM-23A", "SOLARIS-23" } };
+        { "KONSEQUENT 73", "KONSEQUENT 37" }, { "OASE", "DROMEDAR" }, { "SOLARIUM-23A", "SOLARIS-23" },
+        { "CRUISE", "ARIA" } };
+    for (auto& old : p.was)       // (and the old names the list gives)
+        addName (old);
     auto name = normalise (p.name);
     for (auto& [now, before] : former)
     {
@@ -1004,6 +1007,83 @@ static juce::Result deleteWithPermission (const juce::StringArray& paths, const 
     args.addArray (paths);
     return runTool (args, 300000);
    #endif
+}
+
+juce::StringArray Installer::extraCopies (const PluginInfo& p) const
+{
+    juce::StringArray extra;
+    auto found = find (p);
+    auto current = normalise (p.name);
+    for (auto k : places.kinds())
+    {
+        auto ext = extensionOf (k);
+        if (ext.isEmpty() || k == Kind::app)
+            continue;
+        juce::Array<juce::File> copies;
+        for (auto& path : found.paths)
+            if (path.endsWithIgnoreCase (ext) && juce::File (path).exists())
+                copies.add (juce::File (path));
+        if (copies.size() < 2)
+            continue;
+        auto mine = places.folderFor (k);
+        auto inMine = [&mine] (const juce::File& f) { return mine != juce::File() && (f.getParentDirectory() == mine || f.isAChildOf (mine)); };
+        bool anyMine = false;
+        for (auto& f : copies)
+            anyMine = anyMine || inMine (f);
+        // the keeper: in P0RT4L's folder if one is; then the newest; then the one under today's name
+        int best = -1;
+        for (int i = 0; i < copies.size(); i++)
+        {
+            auto& f = copies.getReference (i);
+            if (anyMine && ! inMine (f))
+                continue;
+            if (best < 0)
+            {
+                best = i;
+                continue;
+            }
+            auto& b = copies.getReference (best);
+            int c = compareVersions (bundleVersion (f), bundleVersion (b));
+            if (c > 0 || (c == 0 && normalise (f.getFileNameWithoutExtension()) == current && normalise (b.getFileNameWithoutExtension()) != current))
+                best = i;
+        }
+        for (int i = 0; i < copies.size(); i++)
+            if (i != best)
+                extra.add (copies.getReference (i).getFullPathName());
+    }
+    return extra;
+}
+
+juce::Result Installer::removeCopies (const PluginInfo& p, const juce::StringArray& paths)
+{
+    juce::StringArray stuck, locked;
+    for (auto& path : paths)
+    {
+        juce::File f (path);
+        if (f.exists() && ! deleteBundle (f))
+            stuck.add (path);
+    }
+    for (auto& path : stuck)
+        if (! mayDelete (juce::File (path)))
+            locked.add (path);
+    if (! locked.isEmpty())
+        deleteAsAdmin ? deleteAsAdmin (locked, p.name) : deleteWithPermission (locked, p.name);
+    {
+        const juce::ScopedLock sl (lock);
+        auto m = loadManifest();
+        if (auto* o = m.getDynamicObject(); o != nullptr && o->hasProperty (p.id))
+            if (auto* list = o->getProperty (p.id).getProperty ("paths", {}).getArray())
+            {
+                for (int i = list->size(); --i >= 0;)
+                    if (paths.contains (list->getReference (i).toString()) && ! juce::File (list->getReference (i).toString()).exists())
+                        list->remove (i);
+                saveManifest (m);
+            }
+    }
+    for (auto& path : paths)
+        if (juce::File (path).exists())
+            return juce::Result::fail ("Could not delete " + juce::File (path).getFullPathName() + "." + inUseHint());
+    return juce::Result::ok();
 }
 
 juce::Result Installer::remove (const PluginInfo& p)

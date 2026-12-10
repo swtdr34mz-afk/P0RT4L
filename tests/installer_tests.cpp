@@ -483,6 +483,38 @@ int main()
         CHECK (after["NEW-1"]["version"].toString() == "0.9");
     }
 
+    {   // one plugin, one copy: an old version beside it, an old name, a copy in another folder - all but the one in
+        // P0RT4L's folder are extra; removeCopies takes them, the keeper stays. (FL Studio listed such twins twice.)
+        root.deleteRecursively();
+        auto home2 = root.getChildFile ("home2"), other = root.getChildFile ("other/VST3");
+        home2.createDirectory();
+        other.createDirectory();
+        auto pl = Places::defaults (home2);
+        pl.alsoLook = { other, pl.vst3.getParentDirectory() };
+        Installer in2 (root.getChildFile ("data2"), pl);
+        Catalog c;
+        juce::String error;
+        CHECK (c.parse ("{ \"format\": 1, \"hub\": {}, \"plugins\": [ { \"id\": \"NEW-1\", \"name\": \"NEW 1\","
+                        " \"was\": [\"OLD-1\"], \"version\": \"1.2.0\", \"files\": {} } ] }", error));
+        auto& p = c.plugins.front();
+        makeBundle (pl.vst3, "NEW 1.vst3", Kind::vst3, "1.2.0");                       // the keeper
+        makeBundle (pl.vst3.getParentDirectory(), "NEW 1.vst3", Kind::vst3, "1.3.0");  // newer, but outside SWTDR34MZ
+        makeBundle (other, "OLD 1.vst3", Kind::vst3, "1.0.0");                          // the old name, elsewhere
+        auto extra = in2.extraCopies (p);
+        CHECK (extra.size() == 2 && ! extra.contains (pl.vst3.getChildFile ("NEW 1.vst3").getFullPathName()));
+        CHECK (in2.removeCopies (p, extra).wasOk());
+        CHECK (pl.vst3.getChildFile ("NEW 1.vst3").exists() && ! other.getChildFile ("OLD 1.vst3").exists()
+               && ! pl.vst3.getParentDirectory().getChildFile ("NEW 1.vst3").exists());
+        CHECK (in2.extraCopies (p).isEmpty());
+        // no copy in P0RT4L's folder: the newest of the others stays
+        makeBundle (other, "OLD 1.vst3", Kind::vst3, "1.0.0");
+        pl.vst3.getChildFile ("NEW 1.vst3").deleteRecursively();
+        makeBundle (pl.vst3.getParentDirectory(), "NEW 1.vst3", Kind::vst3, "1.3.0");
+        auto extra2 = in2.extraCopies (p);
+        CHECK (extra2.size() == 1 && extra2[0] == other.getChildFile ("OLD 1.vst3").getFullPathName());
+        root.deleteRecursively();
+    }
+
     std::cout << checks - failures << " / " << checks << " checks passed" << std::endl;
     return failures == 0 ? 0 : 1;
 }

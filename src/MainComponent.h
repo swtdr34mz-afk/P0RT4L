@@ -67,6 +67,10 @@ private:
     void startSelfUpdate();
     void moveOldInstalls();
     bool movedOld = false;
+    // one plugin, one copy: older copies a DAW would list beside the right one (old versions, old names, copies outside
+    // P0RT4L's folder) go by themselves at the start - after asking, when the user chose folders of their own
+    void tidyCopies();
+    bool tidied = false;
     bool selfUpdating = false;
     int selfUpdateTries = 0;            // (failed self-updates in this run)
     void showUpdateButton();
