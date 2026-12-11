@@ -45,6 +45,32 @@ static juce::String extensionOf (Kind k)
     return {};
 }
 
+Kind kindOfPath (const juce::String& path)
+{
+    for (auto k : { Kind::vst3, Kind::au, Kind::lv2, Kind::clap })
+        if (path.endsWithIgnoreCase (extensionOf (k)))
+            return k;
+    return Kind::app;
+}
+
+juce::Array<Kind> formatsFrom (const juce::String& s)
+{
+    juce::Array<Kind> out;
+    for (auto& t : juce::StringArray::fromTokens (s, ",", ""))
+        for (auto k : { Kind::vst3, Kind::au, Kind::lv2, Kind::clap })
+            if (t.trim().equalsIgnoreCase (kindName (k)))
+                out.addIfNotAlreadyThere (k);
+    return out;
+}
+
+juce::String formatsText (const juce::Array<Kind>& ks)
+{
+    juce::StringArray s;
+    for (auto k : ks)
+        s.add (kindName (k));
+    return s.joinIntoString (",");
+}
+
 //======================================================================================================================
 Places Places::defaults (const juce::File& home)
 {
@@ -840,6 +866,14 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     findBundles (unpacked, p.isTool() ? pl.kinds() : pl.pluginKinds(), bundles);
     if (bundles.isEmpty() && ! p.isTool())
         return juce::Result::fail ("There is no plugin for this system in the download.");
+    // only the formats chosen under INSTALL (a tool's program always)
+    juce::StringArray offered;
+    for (auto& b : bundles)
+        if (b.first != Kind::app)
+            offered.addIfNotAlreadyThere (kindName (b.first));
+    bundles.removeIf ([this] (const std::pair<Kind, juce::File>& b) { return ! wants (b.first); });
+    if (bundles.isEmpty() && ! p.isTool())
+        return juce::Result::fail ("The download has " + offered.joinIntoString (" and ") + " only - none of the formats ticked under INSTALL.");
 
     if (! progress (0.92, "Installing"))
         return juce::Result::fail ("Stopped");
@@ -918,10 +952,15 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
 
     // what was there before and is not part of the new one (a bundle that got a new name, a copy right in VST3 or one a
     // .pkg put into a folder for all users): out - what P0RT4L may not delete itself with the administrator's permission
-    juce::StringArray locked;
+    juce::StringArray locked, kept;
     for (auto& old : before.paths)
         if (! installed.contains (old))
         {
+            if (! wants (kindOfPath (old)))
+            {
+                kept.add (old);     // a format no longer chosen: stays as it is (removing it was asked when unticked)
+                continue;
+            }
             juce::File f (old);
             auto parent = f.getParentDirectory();
             if (deleteBundle (f))
@@ -948,6 +987,8 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
         e->setProperty ("installed", juce::Time::getCurrentTime().toISO8601 (true));
         juce::Array<juce::var> paths;
         for (auto& s : installed)
+            paths.add (s);
+        for (auto& s : kept)
             paths.add (s);
         e->setProperty ("paths", paths);
         if (launch.isNotEmpty())
@@ -1006,9 +1047,48 @@ static juce::Result deleteWithPermission (const juce::StringArray& paths, const 
    #endif
 }
 
+void Installer::setFormats (const juce::Array<Kind>& f)
+{
+    const juce::ScopedLock sl (lock);
+    formats = f;
+}
+
+juce::Array<Kind> Installer::getFormats() const
+{
+    const juce::ScopedLock sl (lock);
+    return formats;
+}
+
+bool Installer::wants (Kind k) const
+{
+    const juce::ScopedLock sl (lock);
+    return k == Kind::app || formats.isEmpty() || formats.contains (k);
+}
+
+juce::Array<Kind> Installer::installedKinds() const
+{
+    const juce::ScopedLock sl (lock);
+    juce::Array<Kind> out;
+    auto m = loadManifest();
+    if (auto* o = m.getDynamicObject())
+        for (auto& e : o->getProperties())
+            if (auto* paths = e.value.getProperty ("paths", {}).getArray())
+                for (auto& path : *paths)
+                    if (kindOfPath (path.toString()) != Kind::app && juce::File (path.toString()).exists())
+                        out.addIfNotAlreadyThere (kindOfPath (path.toString()));
+    return out;
+}
+
 juce::Result Installer::remove (const PluginInfo& p)
 {
+    return remove (p, {});
+}
+
+juce::Result Installer::remove (const PluginInfo& p, const juce::Array<Kind>& only)
+{
     auto found = find (p);
+    if (! only.isEmpty())
+        found.paths.strings.removeIf ([&] (const juce::String& s) { return ! only.contains (kindOfPath (s)); });
     juce::StringArray stuck;
     for (auto& path : found.paths)
     {
@@ -1051,7 +1131,17 @@ juce::Result Installer::remove (const PluginInfo& p)
     {
         const juce::ScopedLock sl (lock);
         auto m = loadManifest();
-        m.getDynamicObject()->removeProperty (p.id);
+        auto entry = m.getProperty (p.id, {});
+        auto* paths = entry.getProperty ("paths", {}).getArray();
+        if (only.isEmpty() || paths == nullptr)
+            m.getDynamicObject()->removeProperty (p.id);
+        else
+        {
+            paths->removeIf ([&] (const juce::var& v) { return only.contains (kindOfPath (v.toString()))
+                                                               && ! juce::File (v.toString()).exists(); });
+            if (paths->isEmpty())
+                m.getDynamicObject()->removeProperty (p.id);
+        }
         saveManifest (m);
     }
     if (! stuck.isEmpty())

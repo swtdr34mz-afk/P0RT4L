@@ -462,6 +462,7 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
 {
     logo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
     installer = std::make_unique<Installer> (options.data, folders());
+    setupFormats();
 
     for (auto* b : { &refreshButton, &updateAllButton, &tabAll, &tabInstalled, &tabUpdates, &bannerButton, &foldersButton, &openButton })
         addAndMakeVisible (b);
@@ -1148,6 +1149,149 @@ void MainComponent::removePlugin (const juce::String& id)
                                   });
 }
 
+//======================================================================================================================
+void MainComponent::setupFormats()
+{
+    for (auto k : installer->getPlaces().pluginKinds())
+        if (k != Kind::clap)      // (no plugin has a CLAP yet)
+            formatKinds.add (k);
+    juce::Array<Kind> chosen;
+    if (settings.containsKey (formatsKey))
+        chosen = formatsFrom (settings.getValue (formatsKey));
+    else
+    {
+        // the first time: VST3, and what P0RT4L already installed (so nothing someone has stops getting updates)
+        chosen.add (Kind::vst3);
+        for (auto k : installer->installedKinds())
+            chosen.addIfNotAlreadyThere (k);
+    }
+    chosen.removeIf ([this] (Kind k) { return ! formatKinds.contains (k); });
+    if (chosen.isEmpty())
+        chosen.add (formatKinds.isEmpty() ? Kind::vst3 : formatKinds[0]);
+    settings.setValue (formatsKey, formatsText (chosen));
+    settings.saveIfNeeded();
+    installer->setFormats (chosen);
+
+    if (formatKinds.size() < 2)
+        return;   // (Windows: VST3 only - nothing to choose)
+    for (int i = 0; i < formatKinds.size(); ++i)
+    {
+        auto* t = formatToggles.add (new juce::ToggleButton (kindName (formatKinds[i])));
+        t->setToggleState (chosen.contains (formatKinds[i]), juce::dontSendNotification);
+        t->setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        t->setTooltip ("Install and update the " + kindName (formatKinds[i]) + " version of the plugins");
+        t->onClick = [this, i] { formatClicked (i); };
+        addAndMakeVisible (t);
+    }
+}
+
+void MainComponent::formatClicked (int index)
+{
+    auto* t = formatToggles[index];
+    auto kind = formatKinds[index];
+    juce::Array<Kind> chosen;
+    for (int i = 0; i < formatToggles.size(); ++i)
+        if (formatToggles[i]->getToggleState())
+            chosen.add (formatKinds[i]);
+    if (chosen.isEmpty())
+    {
+        t->setToggleState (true, juce::dontSendNotification);   // one format at least
+        return;
+    }
+    settings.setValue (formatsKey, formatsText (chosen));
+    settings.saveIfNeeded();
+    installer->setFormats (chosen);
+
+    // the installed plugins: which have this format, which not
+    juce::StringArray with, without;
+    for (auto* r : rows)
+        if (r->installed.any() && ! r->info.isTool())
+        {
+            bool has = false;
+            for (auto& p : r->installed.paths)
+                has = has || kindOfPath (p) == kind;
+            (has ? with : without).add (r->info.id);
+        }
+
+    juce::Component::SafePointer<MainComponent> safe (this);
+    auto name = kindName (kind);
+    if (t->getToggleState())
+    {
+        if (without.isEmpty())
+            return;
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::NoIcon)
+                                          .withTitle ("ADD " + name + "?")
+                                          .withMessage ("Install the " + name + " version of the " + juce::String (without.size())
+                                                        + (without.size() == 1 ? " plugin" : " plugins") + " you have now?\n\n"
+                                                        + "Otherwise it comes with each plugin's next install or update.")
+                                          .withButton ("ADD NOW")
+                                          .withButton ("LATER")
+                                          .withAssociatedComponent (this),
+                                      [safe, without] (int result)
+                                      {
+                                          if (safe != nullptr && result == 1)
+                                              for (auto& id : without)
+                                                  safe->installPlugin (id);
+                                      });
+        return;
+    }
+    if (with.isEmpty())
+        return;
+    // unticked: asked once - the copies in this format are removed, or kept as they are (no more updates for them)
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::NoIcon)
+                                      .withTitle ("REMOVE " + name + "?")
+                                      .withMessage (juce::String (with.size()) + (with.size() == 1 ? " plugin is" : " plugins are")
+                                                    + " installed as " + name + " too. Remove the " + name + " copies?\n\n"
+                                                    + "Projects that use the " + name + " version will miss it. If you keep them, "
+                                                    + "they stay as they are and get no more updates.")
+                                      .withButton ("REMOVE")
+                                      .withButton ("KEEP")
+                                      .withAssociatedComponent (this),
+                                  [safe, kind] (int result)
+                                  {
+                                      if (safe != nullptr && result == 1)
+                                          safe->removeFormat (kind);
+                                  });
+}
+
+void MainComponent::removeFormat (Kind kind)
+{
+    juce::Component::SafePointer<MainComponent> safe (this);
+    for (auto* r : rows)
+    {
+        if (r->busy || ! r->installed.any() || r->info.isTool())
+            continue;
+        bool has = false;
+        for (auto& p : r->installed.paths)
+            has = has || kindOfPath (p) == kind;
+        if (! has)
+            continue;
+        r->setBusy (true, "Removing " + kindName (kind));
+        auto info = r->info;
+        auto* inst = installer.get();
+        jobs.addJob ([safe, info, inst, kind]
+        {
+            auto res = inst->remove (info, { kind });
+            juce::MessageManager::callAsync ([safe, id = info.id, res]
+            {
+                if (safe == nullptr)
+                    return;
+                for (auto* rw : safe->rows)
+                    if (rw->info.id == id)
+                    {
+                        rw->setBusy (false);
+                        rw->setInstalled (safe->installer->find (rw->info));
+                        rw->setError (res.failed() ? res.getErrorMessage() : juce::String());
+                    }
+                safe->refreshCounts();
+                safe->layoutRows();
+            });
+        });
+    }
+}
+
 void MainComponent::updateAll()
 {
     for (auto* r : rows)
@@ -1310,9 +1454,17 @@ void MainComponent::paint (juce::Graphics& g)
     for (auto k : pl.kinds())
         if (k != Kind::clap && (k != Kind::app || section == Section::tools))
             parts.add (kindName (k) + "  " + tilde (pl.folderFor (k), options.home));
+    auto textArea = foot.reduced (20, 0).withTrimmedRight (270);
+    if (! formatToggles.isEmpty())
+    {
+        g.setColour (cyan);
+        g.setFont (look.mono (13.0f, 2).withExtraKerningFactor (0.1f));
+        g.drawText ("INSTALL", textArea.removeFromLeft (formatsLabelWidth), juce::Justification::centredLeft);
+        textArea.removeFromLeft (84 * formatToggles.size() + 16);
+    }
     g.setColour (muted);
     g.setFont (look.mono (12.0f));
-    g.drawFittedText (parts.joinIntoString ("     "), foot.reduced (20, 0).withTrimmedRight (270), juce::Justification::centredLeft, 1, 0.7f);
+    g.drawFittedText (parts.joinIntoString ("     "), textArea, juce::Justification::centredLeft, 1, 0.7f);
 }
 
 void MainComponent::resized()
@@ -1353,6 +1505,11 @@ void MainComponent::resized()
     foldersButton.setBounds (footArea.withTrimmedRight (20).removeFromRight (110).withSizeKeepingCentre (110, 30)
                                  .translated (-140, 0));
     openButton.setBounds (footArea.withTrimmedRight (20).removeFromRight (130).withSizeKeepingCentre (130, 30));
+    {
+        auto f = footArea.withTrimmedLeft (20 + formatsLabelWidth);
+        for (auto* t : formatToggles)
+            t->setBounds (f.removeFromLeft (84).withSizeKeepingCentre (84, 30));
+    }
 
     bannerArea = {};
     if (bannerText.isNotEmpty())

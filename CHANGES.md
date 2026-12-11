@@ -4,6 +4,7 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- [minor] **Choose your formats.** INSTALL in the footer (Mac: VST3 / AU, Linux: VST3 / LV2) sets which plugin formats are installed and updated; new installs start with VST3 only. Unticking a format asks once whether to remove its copies or keep them. A community wish.
 
 ## 1.5.1
 - **UPDATE ALL and the sections agree.** UPDATE ALL counts every section, the UPDATES tab only the open one, so an update under DRUMS or SWTD AUDIO was easy to miss. Now a section with updates shows the number on its button, e.g. DRUMS (1).
