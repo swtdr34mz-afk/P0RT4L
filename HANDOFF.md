@@ -1,7 +1,7 @@
 # HANDOFF – P0RT4L
 
 ## State (11.12.2026)
-- Branch `install-formats`: INSTALL format choice in the footer (Mac VST3/AU, Linux VST3/LV2; Windows has only VST3, so nothing is shown).
+- Branch `install-formats`: INSTALL format choice in the footer (VST3 and CLAP everywhere, plus AU on the Mac / LV2 on Linux; CLAP ships with ~8 plugins, e.g. TREEGONE, OASE, HARTERMIST).
   - Saved in settings as `formats` (e.g. `VST3,AU`). First start: VST3 plus the formats P0RT4L already installed (no one loses updates).
   - `Installer::setFormats` filters what an install/update puts in; a copy in an unticked format is left alone and stays in installed.json.
   - Unticking asks once: REMOVE (`Installer::remove (info, { kind })`) or KEEP. Ticking offers ADD NOW for the installed plugins.

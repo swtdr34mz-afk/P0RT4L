@@ -1153,8 +1153,7 @@ void MainComponent::removePlugin (const juce::String& id)
 void MainComponent::setupFormats()
 {
     for (auto k : installer->getPlaces().pluginKinds())
-        if (k != Kind::clap)      // (no plugin has a CLAP yet)
-            formatKinds.add (k);
+        formatKinds.add (k);      // (VST3, AU on the Mac, LV2 on Linux, CLAP)
     juce::Array<Kind> chosen;
     if (settings.containsKey (formatsKey))
         chosen = formatsFrom (settings.getValue (formatsKey));
@@ -1173,7 +1172,7 @@ void MainComponent::setupFormats()
     installer->setFormats (chosen);
 
     if (formatKinds.size() < 2)
-        return;   // (Windows: VST3 only - nothing to choose)
+        return;   // (only one format: nothing to choose)
     for (int i = 0; i < formatKinds.size(); ++i)
     {
         auto* t = formatToggles.add (new juce::ToggleButton (kindName (formatKinds[i])));
