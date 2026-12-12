@@ -7,6 +7,9 @@ into main the release is made by itself (auto-release.yml) and the downloads are
 - [minor] New: one plugin, one copy – at the start P0RT4L removes older copies your DAW would list twice (an old version, an old name, a copy outside the SWTDR34MZ folder); if you chose your own folders, it asks first
 - CRUISE (formerly ARIA): the old ARIA files are found and replaced
 
+## 1.6.0
+- **Choose your formats.** INSTALL in the footer (VST3, CLAP, and AU on the Mac or LV2 on Linux) sets which plugin formats are installed and updated; new installs start with VST3 only. Unticking a format asks once whether to remove its copies or keep them. A community wish.
+
 ## 1.5.1
 - **UPDATE ALL and the sections agree.** UPDATE ALL counts every section, the UPDATES tab only the open one, so an update under DRUMS or SWTD AUDIO was easy to miss. Now a section with updates shows the number on its button, e.g. DRUMS (1).
 

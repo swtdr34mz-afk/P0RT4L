@@ -63,6 +63,12 @@ private:
     Places folders() const;
     void applyFolders();
     void updateAll();
+    // INSTALL in the footer: the plugin formats to install (only those the system has; only shown with more than one)
+    void setupFormats();
+    void formatClicked (int index);
+    void removeFormat (Kind);
+    juce::OwnedArray<juce::ToggleButton> formatToggles;
+    juce::Array<Kind> formatKinds;
     void takeShot();
     void startSelfUpdate();
     void moveOldInstalls();

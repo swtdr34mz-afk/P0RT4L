@@ -67,6 +67,16 @@ public:
     // removes every copy it finds; a copy in a system folder (put there by hand or by a .pkg "for all users") is
     // removed with the administrator's permission: the system asks for it (Windows UAC, the Mac's password, pkexec)
     juce::Result remove (const PluginInfo&);
+    // removes only the copies in these formats (a format no longer chosen under INSTALL); the rest stays installed
+    juce::Result remove (const PluginInfo&, const juce::Array<Kind>& only);
+
+    // the plugin formats to install (chosen in the footer; empty: all the system has). A tool's program always.
+    // An update leaves a copy in a format not chosen as it is: removing it is asked once, when the format is unticked
+    void setFormats (const juce::Array<Kind>&);
+    juce::Array<Kind> getFormats() const;
+    bool wants (Kind) const;
+    // the plugin formats of what P0RT4L installed (to start the choice with what someone already has)
+    juce::Array<Kind> installedKinds() const;
     // a plugin that got a new name: what is installed under an old name becomes its own (once), so its next update
     // replaces the old files instead of putting a second copy beside them
     void adoptRenamed (const std::vector<PluginInfo>&);
@@ -99,8 +109,15 @@ private:
 
     juce::File data;
     Places places;
+    juce::Array<Kind> formats;
     juce::CriticalSection lock;
 };
+
+// the format of an installed path, by its ending (a program, a folder or a menu entry: app)
+Kind kindOfPath (const juce::String& path);
+// the formats in a settings line ("VST3,AU"), and back
+juce::Array<Kind> formatsFrom (const juce::String&);
+juce::String formatsText (const juce::Array<Kind>&);
 
 // the pieces the installer and the self-update share
 juce::Result runTool (const juce::StringArray& args, int timeoutMs = 180000);

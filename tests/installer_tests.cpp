@@ -468,6 +468,54 @@ int main()
     }
    #endif
 
+   #if ! JUCE_WINDOWS
+    {   // INSTALL formats: only the ones ticked; an update leaves a format no longer ticked alone; removed by itself
+        std::cout << "--- formats" << std::endl;
+        auto fhome = root.getChildFile ("fhome");
+        fhome.createDirectory();
+        auto pl = Places::defaults (fhome);
+        Installer inst (root.getChildFile ("fdata"), pl);
+        auto other = formatsHere()[1];
+        CHECK (formatsFrom ("VST3, " + kindName (other)) == juce::Array<Kind> ({ Kind::vst3, other }));
+        CHECK (formatsText ({ Kind::vst3, other }) == "VST3," + kindName (other));
+        CHECK (kindOfPath ("/x/A.vst3") == Kind::vst3 && kindOfPath ("/x/A" + extOf (other)) == other && kindOfPath ("/x/A") == Kind::app);
+
+        inst.setFormats ({ Kind::vst3 });
+        auto a = makeRelease (root, "3.0.0", "TESTSYNTH 1", false);
+        auto p = pluginOf (catalogJson ("3.0.0", a));
+        CHECK_OK (inst.install (p, anyProgress));
+        CHECK (pl.vst3.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+        CHECK (! pl.folderFor (other).getChildFile ("TESTSYNTH 1" + extOf (other)).exists());
+        CHECK (inst.find (p).paths.size() == 1);
+
+        // both ticked: both installed
+        inst.setFormats ({ Kind::vst3, other });
+        CHECK_OK (inst.install (p, anyProgress));
+        CHECK (inst.find (p).paths.size() == 2);
+        CHECK (inst.installedKinds().size() == 2);
+
+        // the other one unticked and kept: the update does not touch it, it stays known
+        inst.setFormats ({ Kind::vst3 });
+        auto a2 = makeRelease (root, "3.1.0", "TESTSYNTH 1", false);
+        auto p2 = pluginOf (catalogJson ("3.1.0", a2));
+        CHECK_OK (inst.install (p2, anyProgress));
+        auto kept = pl.folderFor (other).getChildFile ("TESTSYNTH 1" + extOf (other));
+        CHECK (kept.isDirectory() && bundleVersion (pl.vst3.getChildFile ("TESTSYNTH 1.vst3")) == "3.1.0");
+        CHECK (inst.find (p2).paths.size() == 2 && inst.find (p2).version == "3.1.0");
+
+        // removed in that format only
+        CHECK_OK (inst.remove (p2, { other }));
+        CHECK (! kept.exists() && pl.vst3.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+        CHECK (inst.find (p2).paths.size() == 1 && inst.find (p2).byHub);
+        CHECK (inst.installedKinds() == juce::Array<Kind> ({ Kind::vst3 }));
+
+        // a download without a ticked format: says so, installs nothing
+        inst.setFormats ({ Kind::clap });
+        auto r = inst.install (p2, anyProgress);
+        CHECK (r.failed() && r.getErrorMessage().contains ("INSTALL"));
+    }
+   #endif
+
     root.deleteRecursively();
     {   // a renamed plugin ("was"): what is installed under the old name becomes the new one's, once
         Catalog c;

@@ -58,4 +58,6 @@ void styleButton (juce::Button&, const char* kind);
 
 // the setting "show the release notes after an update" (on unless switched off)
 const char* const notesAfterUpdateKey = "notesAfterUpdate";
+const char* const formatsKey = "formats";       // the plugin formats to install, e.g. "VST3,AU"
+constexpr int formatsLabelWidth = 84;          // (the footer's INSTALL)
 } // namespace p0rt4l
