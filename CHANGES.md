@@ -4,6 +4,7 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- Fix (Windows 11): with many plugins installed, P0RT4L could take minutes to open and then freeze ("Not Responding"). It now reads your plugin folders once instead of once per plugin, so it opens and refreshes right away
 
 ## 1.6.1
 - The sort MOST DOWNLOADED is gone, as download counts are no longer shown. A saved MOST DOWNLOADED setting falls back to NEWEST.

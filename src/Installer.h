@@ -12,6 +12,7 @@
 #pragma once
 #include "Catalog.h"
 #include <functional>
+#include <map>
 
 namespace p0rt4l
 {
@@ -96,6 +97,15 @@ public:
     // the folder exists and P0RT4L may write into it - on Windows after asking once for the right to (a system folder)
     bool makeWritable (const juce::File& dir) const;
 
+    // while one of these lives, find() looks into each plugin folder only once and remembers what is there: for
+    // finding every plugin of the list in one go (read once per plugin, a big VST3 folder froze the window for minutes)
+    struct Batch
+    {
+        explicit Batch (const Installer& x) : i (x) { const juce::ScopedLock sl (i.lock); ++i.batching; }
+        ~Batch() { const juce::ScopedLock sl (i.lock); if (--i.batching == 0) i.scanned.clear(); }
+        const Installer& i;
+    };
+
 private:
     juce::var loadManifest() const;
     void saveManifest (const juce::var&) const;
@@ -105,6 +115,9 @@ private:
     Places places;
     juce::Array<Kind> formats;
     juce::CriticalSection lock;
+    mutable int batching = 0;
+    mutable std::map<juce::String, juce::Array<juce::File>> scanned;   // folder + ending -> its bundles (in a Batch)
+    juce::Array<juce::File> bundlesOf (const juce::File& dir, const juce::String& ext) const;
 };
 
 // the format of an installed path, by its ending (a program, a folder or a menu entry: app)

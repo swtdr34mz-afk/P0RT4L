@@ -346,6 +346,17 @@ static juce::Array<juce::File> bundlesIn (const juce::File& dir, const juce::Str
     return found;
 }
 
+juce::Array<juce::File> Installer::bundlesOf (const juce::File& dir, const juce::String& ext) const
+{
+    if (batching == 0)
+        return bundlesIn (dir, ext);
+    auto key = dir.getFullPathName() + "|" + ext.toLowerCase();
+    auto it = scanned.find (key);
+    if (it == scanned.end())
+        it = scanned.emplace (key, bundlesIn (dir, ext)).first;
+    return it->second;
+}
+
 Installed Installer::find (const PluginInfo& p) const
 {
     const juce::ScopedLock sl (lock);
@@ -373,7 +384,7 @@ Installed Installer::find (const PluginInfo& p) const
         if (extensionOf (k).isEmpty() || (k == Kind::app && ! p.isTool()))
             continue;     // (programs are only found by name on the Mac, and only for the tools)
         for (auto& dir : lookIn (k))
-            for (auto& f : bundlesIn (dir, extensionOf (k)))
+            for (auto& f : bundlesOf (dir, extensionOf (k)))
                 if (names.contains (normalise (f.getFileNameWithoutExtension())) && ! result.paths.contains (f.getFullPathName())
                      && isOurBundle (f))
                 {
