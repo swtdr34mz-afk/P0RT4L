@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 1.6.1
 - The sort MOST DOWNLOADED is gone, as download counts are no longer shown. A saved MOST DOWNLOADED setting falls back to NEWEST.
 
 ## 1.6.0
