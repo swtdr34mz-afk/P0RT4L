@@ -81,6 +81,12 @@ public:
     // replaces the old files instead of putting a second copy beside them
     void adoptRenamed (const std::vector<PluginInfo>&);
 
+    // one plugin, one copy per format: every other bundle of it that a DAW would also list (an old version, an old
+    // name, a copy outside the plugin folder P0RT4L uses). The one kept: the copy in P0RT4L's folder if there is one,
+    // else the newest. outsideChosen: of those, the ones lying in another folder than the one the user chose
+    juce::StringArray extraCopies (const PluginInfo&) const;
+    // deletes those (a copy in a folder for all users with the administrator's permission) and forgets them
+    juce::Result removeCopies (const PluginInfo&, const juce::StringArray& paths);
     // true if P0RT4L may not delete one of these on its own (in a folder for all users, or a bundle a .pkg left there
     // that belongs to the system): removing it will ask for permission
     static bool needsAdmin (const juce::StringArray& paths);
