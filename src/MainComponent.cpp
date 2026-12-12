@@ -318,8 +318,9 @@ private:
 class FoldersPanel : public juce::Component
 {
 public:
-    FoldersPanel (juce::PropertiesFile& s, const Places& defaults, const juce::File& h, std::function<void()> changed)
-        : settings (s), def (defaults), home (h), onChange (std::move (changed))
+    FoldersPanel (juce::PropertiesFile& s, const Places& defaults, const juce::File& h, std::function<void()> changed,
+                  std::function<void()> bgChanged)
+        : settings (s), def (defaults), home (h), onChange (std::move (changed)), onBackground (std::move (bgChanged))
     {
         for (auto k : def.kinds())
         {
@@ -360,6 +361,42 @@ public:
             settings.setValue (notesAfterUpdateKey, afterUpdate.getToggleState());
             settings.saveIfNeeded();
         };
+        // IN THE BACKGROUND: what P0RT4L does after its window is closed
+        for (auto* t : { &keepRunning, &notifyUpdates, &notifyNew, &startWith })
+        {
+            addAndMakeVisible (t);
+            t->setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        }
+        keepRunning.setToggleState (settings.getBoolValue (background::keep, false), juce::dontSendNotification);
+        notifyUpdates.setToggleState (settings.getBoolValue (background::updates, true), juce::dontSendNotification);
+        notifyNew.setToggleState (settings.getBoolValue (background::releases, true), juce::dontSendNotification);
+        startWith.setToggleState (settings.getBoolValue (background::autostart, false), juce::dontSendNotification);
+        keepRunning.setTooltip ("After the window is closed P0RT4L looks for updates every few hours");
+        startWith.setTooltip ("P0RT4L starts without a window when you log in");
+        keepRunning.onClick = [this]
+        {
+            settings.setValue (background::keep, keepRunning.getToggleState());
+            if (! keepRunning.getToggleState())
+            {
+                startWith.setToggleState (false, juce::dontSendNotification);
+                settings.setValue (background::autostart, false);
+            }
+            backgroundChanged();
+        };
+        startWith.onClick = [this]
+        {
+            settings.setValue (background::autostart, startWith.getToggleState());
+            if (startWith.getToggleState())
+            {
+                keepRunning.setToggleState (true, juce::dontSendNotification);
+                settings.setValue (background::keep, true);
+            }
+            backgroundChanged();
+        };
+        notifyUpdates.onClick = [this] { settings.setValue (background::updates, notifyUpdates.getToggleState()); settings.saveIfNeeded(); };
+        notifyNew.onClick = [this] { settings.setValue (background::releases, notifyNew.getToggleState()); settings.saveIfNeeded(); };
+        enableNotes();
+
         addAndMakeVisible (done);
         styleButton (done, "solid");
         done.onClick = [this]
@@ -367,7 +404,22 @@ public:
             if (auto* dw = findParentComponentOfClass<juce::DialogWindow>())
                 dw->exitModalState (0);
         };
-        setSize (740, 130 + rows.size() * 64);
+        setSize (740, 254 + rows.size() * 64);
+    }
+
+    void backgroundChanged()
+    {
+        settings.setValue (background::asked, true);
+        settings.saveIfNeeded();
+        enableNotes();
+        if (onBackground)
+            onBackground();
+    }
+
+    void enableNotes()
+    {
+        notifyUpdates.setEnabled (keepRunning.getToggleState());
+        notifyNew.setEnabled (keepRunning.getToggleState());
     }
 
     void paint (juce::Graphics& g) override
@@ -388,6 +440,9 @@ public:
                           "your password when it installs there. APPS: the SWTD AUDIO programs.",
        #endif
                           20, 42, getWidth() - 40, 40, juce::Justification::topLeft, 2, 1.0f);
+        g.setColour (cyan);
+        g.setFont (look.mono (16.0f, 2).withExtraKerningFactor (0.1f));
+        g.drawText ("IN THE BACKGROUND", 20, keepRunning.getY() - 30, getWidth() - 40, 24, juce::Justification::centredLeft);
         for (auto* row : rows)
         {
             auto y = row->change.getY();
@@ -413,6 +468,12 @@ public:
                 row->allUsers.setBounds (row->change.getX() - 8 - 96, y, 96, 30);
             y += 64;
         }
+        y += 28;
+        auto half = (getWidth() - 40) / 2;
+        keepRunning.setBounds (20, y, half - 10, 28);
+        startWith.setBounds (20 + half, y, half, 28);
+        notifyUpdates.setBounds (20, y + 32, half - 10, 28);
+        notifyNew.setBounds (20 + half, y + 32, half, 28);
         done.setBounds (getWidth() - 20 - 110, getHeight() - 52, 110, 34);
         afterUpdate.setBounds (20, getHeight() - 52, done.getX() - 40, 34);
     }
@@ -450,8 +511,17 @@ private:
     juce::PropertiesFile& settings;
     Places def;
     juce::File home;
-    std::function<void()> onChange;
+    std::function<void()> onChange, onBackground;
     juce::OwnedArray<Row> rows;
+   #if JUCE_MAC
+    juce::ToggleButton keepRunning { "Keep running in the menu bar when closed" };
+   #elif JUCE_WINDOWS
+    juce::ToggleButton keepRunning { "Keep running in the tray when closed" };
+   #else
+    juce::ToggleButton keepRunning { "Keep running in the background when closed" };
+   #endif
+    juce::ToggleButton startWith { "Start with the computer" };
+    juce::ToggleButton notifyUpdates { "Notify me about updates" }, notifyNew { "Notify me about new releases" };
     juce::TextButton done { "DONE" };
     juce::ToggleButton afterUpdate { "Show the release notes after every update" };
     std::unique_ptr<juce::FileChooser> chooser;
@@ -478,7 +548,7 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
     }
     bannerButton.setVisible (false);
 
-    auto setTab = [this] (Tab t)
+    setTab = [this] (Tab t)
     {
         tab = t;
         tabAll.setToggleState (t == Tab::all, juce::dontSendNotification);
@@ -486,9 +556,9 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
         tabUpdates.setToggleState (t == Tab::updates, juce::dontSendNotification);
         layoutRows();
     };
-    tabAll.onClick = [setTab] { setTab (Tab::all); };
-    tabInstalled.onClick = [setTab] { setTab (Tab::installed); };
-    tabUpdates.onClick = [setTab] { setTab (Tab::updates); };
+    tabAll.onClick = [this] { setTab (Tab::all); };
+    tabInstalled.onClick = [this] { setTab (Tab::installed); };
+    tabUpdates.onClick = [this] { setTab (Tab::updates); };
     auto startTab = options.shotTab.endsWith ("installed") ? Tab::installed : options.shotTab.endsWith ("updates") ? Tab::updates : Tab::all;
     setTab (startTab);
 
@@ -618,7 +688,8 @@ void MainComponent::applyFolders()
 void MainComponent::showFolders()
 {
     juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned (new FoldersPanel (settings, Places::defaults (options.home), options.home, [this] { applyFolders(); }));
+    o.content.setOwned (new FoldersPanel (settings, Places::defaults (options.home), options.home, [this] { applyFolders(); },
+                                          [this] { if (onBackgroundChanged) onBackgroundChanged(); }));
     o.dialogTitle = "FOLDERS";
     o.dialogBackgroundColour = colours::panel;
     o.escapeKeyTriggersCloseButton = true;
@@ -681,6 +752,8 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
         offline = true;
         catalogError = error;
     }
+    if (! fromCache && onFreshList)
+        onFreshList (! offline);
 
     // the banner: no list / no internet, or a new P0RT4L (while P0RT4L updates itself, its banner stays)
     if (selfUpdating)
@@ -1073,6 +1146,38 @@ void MainComponent::startPlugin (const juce::String& id)
         }
 }
 
+void MainComponent::setInBackground (bool b)
+{
+    inBackground = b;
+    // (hidden: the 20 Hz timer only repaints; it runs on while something is installed or the tests need it)
+    if (b && ! isBusy() && options.autoInstall.isEmpty() && options.shot == juce::File())
+        stopTimer();
+    else if (! isTimerRunning())
+        startTimerHz (20);
+}
+
+std::map<juce::String, juce::String> MainComponent::installedVersions() const
+{
+    std::map<juce::String, juce::String> m;
+    for (auto* r : rows)
+        if (r->installed.any())
+            m[r->info.id] = r->installed.version;
+    return m;
+}
+
+void MainComponent::showPlugin (const juce::String& id)
+{
+    auto* p = catalog.find (id);
+    if (p == nullptr)
+        return;
+    search.clear();
+    setTab (Tab::all);
+    setSection (sectionOf (*p));
+    for (auto* r : rows)
+        if (r->info.id == id && r->isVisible())
+            viewport.setViewPosition (0, juce::jmax (0, r->getY() - 8));
+}
+
 void MainComponent::setSection (Section s)
 {
     section = s;
@@ -1102,6 +1207,9 @@ void MainComponent::startSelfUpdate()
     auto version = catalog.hubVersion;
     auto work = options.data.getChildFile ("self-update");
     auto args = options.args;
+    args.removeString ("--tray");
+    if (inBackground)
+        args.add ("--tray");   // (the new P0RT4L stays in the background too)
     juce::Component::SafePointer<MainComponent> safe (this);
     fetches.addJob ([safe, file, version, work, args]
     {
@@ -1467,6 +1575,11 @@ void MainComponent::takeShot()
     auto shot = options.shot;
     options.shot = juce::File();
     auto img = createComponentSnapshot (getLocalBounds(), true, 1.0f);
+    if (options.shotTab == "folders")   // (--tab folders: the FOLDERS window instead)
+    {
+        FoldersPanel panel (settings, Places::defaults (options.home), options.home, [] {}, [] {});
+        img = panel.createComponentSnapshot (panel.getLocalBounds(), true, 1.0f);
+    }
     shot.deleteFile();
     juce::FileOutputStream out (shot);
     juce::PNGImageFormat().writeImageToStream (img, out);

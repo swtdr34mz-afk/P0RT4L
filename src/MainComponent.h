@@ -23,6 +23,18 @@ struct Options
 
 class PluginRow;
 
+// the settings of the background (FOLDERS > IN THE BACKGROUND; see Watch.h)
+namespace background
+{
+    constexpr const char* keep = "background.keep";            // keep running after the window is closed
+    constexpr const char* asked = "background.asked";          // asked once, at the first close
+    constexpr const char* updates = "background.notifyUpdates";
+    constexpr const char* releases = "background.notifyNew";
+    constexpr const char* autostart = "background.autostart";
+    constexpr const char* known = "background.known";          // the plugins seen (comma-separated ids)
+    constexpr const char* told = "background.told";            // the updates told about (ID@version)
+}
+
 class MainComponent : public juce::Component, private juce::Timer
 {
 public:
@@ -42,6 +54,15 @@ public:
     juce::Image imageFor (const juce::String& url);
 
     bool isBusy() const;
+
+    // the background (Main.cpp): the window hidden (only timers that matter run), a list loaded again (ok: it could
+    // be read), the settings changed under FOLDERS, and showing one plugin (a note clicked)
+    void setInBackground (bool);
+    void checkNow() { loadCatalog(); }
+    std::function<void (bool ok)> onFreshList;
+    std::function<void()> onBackgroundChanged;
+    void showPlugin (const juce::String& id);
+    std::map<juce::String, juce::String> installedVersions() const;   // id -> version, of what is installed
 
 private:
     enum class Tab { all, installed, updates };
@@ -78,6 +99,7 @@ private:
     void tidyCopies();
     bool tidied = false;
     bool selfUpdating = false;
+    bool inBackground = false;
     int selfUpdateTries = 0;            // (failed self-updates in this run)
     void showUpdateButton();
     std::vector<NotesEntry> pendingNotes;   // (the updates done while others still run: shown together at the end)
@@ -101,6 +123,7 @@ private:
     juce::String bannerText;
     juce::Colour bannerColour;
     Tab tab = Tab::all;
+    std::function<void (Tab)> setTab;
 
     juce::Viewport viewport;
     juce::Component listHolder;

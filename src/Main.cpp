@@ -5,17 +5,20 @@
 //   --home <folder>           a made-up home folder: the plugins go into its plugin folders
 //   --data <folder>           another settings folder
 //   --shot <file.png>         a picture of the window once the list and pictures are there, then quit
-//   --tab all|installed|updates   (with --shot)
+//   --tab all|installed|updates|folders   (with --shot; folders: the FOLDERS window)
 //   --install ID,ID           install these plugins at the start (the tests)
+//   --tray                    start without a window, in the background (how it starts with the computer)
 #include "MainComponent.h"
 #include "SelfUpdate.h"
+#include "Tray.h"
+#include "Watch.h"
 
 namespace p0rt4l
 {
 class MainWindow : public juce::DocumentWindow
 {
 public:
-    MainWindow (const Options& options, juce::PropertiesFile& s)
+    MainWindow (const Options& options, juce::PropertiesFile& s, bool hidden)
         : DocumentWindow ("P0RT4L", colours::bg, DocumentWindow::allButtons), settings (s)
     {
         setUsingNativeTitleBar (true);
@@ -28,8 +31,45 @@ public:
         auto state = settings.getValue ("window");
         if (options.shot != juce::File() || state.isEmpty() || ! restoreWindowStateFromString (state))
             centreWithSize (1180, 860);
-        setVisible (true);
+        if (hidden)
+            toBackground();
+        else
+            setVisible (true);
     }
+
+    // the window closed, P0RT4L stays (Windows: the tray; Mac: the menu bar, no Dock icon; Linux: minimised, as not
+    // every desktop has a tray)
+    void toBackground()
+    {
+       #if JUCE_LINUX || JUCE_BSD
+        setVisible (true);
+        setMinimised (true);
+       #else
+        setVisible (false);
+       #endif
+       #if JUCE_MAC
+        juce::Process::setDockIconVisible (false);
+       #endif
+        content->setInBackground (true);
+    }
+
+    void fromBackground (const juce::String& pluginId)
+    {
+       #if JUCE_MAC
+        juce::Process::setDockIconVisible (true);
+       #endif
+        content->setInBackground (false);
+        setVisible (true);
+        setMinimised (false);
+        toFront (true);
+        juce::Process::makeForegroundProcess();
+        if (pluginId.isNotEmpty())
+            content->showPlugin (pluginId);
+    }
+
+    bool isInBackground() const { return ! isVisible() || isMinimised(); }
+    MainComponent& getContent() { return *content; }
+    std::function<void()> onClose;
 
     void saveState()
     {
@@ -39,7 +79,16 @@ public:
 
     void closeButtonPressed() override
     {
-        juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        if (onClose)
+            onClose();
+        else
+            juce::JUCEApplication::getInstance()->systemRequestedQuit();
+    }
+
+    void minimisationStateChanged (bool minimised) override
+    {
+        if (content != nullptr && ! minimised)
+            content->setInBackground (false);
     }
 
     void moved() override { DocumentWindow::moved(); remember(); }
@@ -58,7 +107,7 @@ private:
     MainComponent* content = nullptr;
 };
 
-class App : public juce::JUCEApplication
+class App : public juce::JUCEApplication, private juce::Timer
 {
 public:
     const juce::String getApplicationName() override { return "P0RT4L"; }
@@ -111,14 +160,134 @@ public:
         look = std::make_unique<Look>();
         juce::LookAndFeel::setDefaultLookAndFeel (look.get());
         tooltips = std::make_unique<juce::TooltipWindow> (nullptr, 600);
-        window = std::make_unique<MainWindow> (o, *settings);
+        // --tray (starting with the computer): no window, if running in the background is on
+        bool hidden = args.contains ("--tray") && o.shot == juce::File() && settings->getBoolValue (background::keep, false);
+        window = std::make_unique<MainWindow> (o, *settings, hidden);
+        window->onClose = [this] { closeWindow(); };
+        auto& content = window->getContent();
+        content.onFreshList = [this] (bool ok) { listArrived (ok); };
+        content.onBackgroundChanged = [this] { applyBackground(); };
+        home = o.home;
+        applyBackground();
+    }
+
+    // the settings of the background: the tray icon, starting with the computer
+    void applyBackground()
+    {
+        auto keep = settings->getBoolValue (background::keep, false);
+        if (keep && tray == nullptr)
+            tray = std::make_unique<TrayIcon> ([this] (const juce::String& id) { if (window != nullptr) window->fromBackground (id); },
+                                               [this] { checkNow(); },
+                                               [this] { quitFromTray(); });
+        else if (! keep)
+            tray.reset();
+        // (written again at every start: the program may have moved)
+        auto autostart = keep && settings->getBoolValue (background::autostart, false);
+        if (autostart || startsWithComputer (home))
+            setStartWithComputer (autostart, runningApp(), home);
+        if (keep)
+            startTimer (checkEvery);
+        else
+            stopTimer();
+    }
+
+    // the window's close button: into the background, or quit (asked once)
+    void closeWindow()
+    {
+        if (! settings->getBoolValue (background::asked, false))
+        {
+           #if JUCE_MAC
+            juce::String where = "in the menu bar";
+           #elif JUCE_WINDOWS
+            juce::String where = "in the tray";
+           #else
+            juce::String where = "in the background";
+           #endif
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                              .withTitle ("KEEP RUNNING?")
+                                              .withMessage ("Keep P0RT4L running " + where + " to get notified about updates?\n"
+                                                            "(You can change it later under FOLDERS.)")
+                                              .withButton ("KEEP RUNNING")
+                                              .withButton ("QUIT")
+                                              .withAssociatedComponent (window.get()),
+                                          [this] (int r)
+                                          {
+                                              if (settings == nullptr)
+                                                  return;
+                                              settings->setValue (background::asked, true);
+                                              settings->setValue (background::keep, r == 1);
+                                              settings->saveIfNeeded();
+                                              applyBackground();
+                                              closeWindow();
+                                          });
+            return;
+        }
+        if (settings->getBoolValue (background::keep, false) && window != nullptr)
+        {
+            window->saveState();
+            window->toBackground();
+            return;
+        }
+        systemRequestedQuit();
+    }
+
+    void quitFromTray()
+    {
+        if (window != nullptr && window->isBusy())
+            window->fromBackground ({});   // (the question about the running install needs the window)
+        systemRequestedQuit();
+    }
+
+    void checkNow()
+    {
+        reportAll = true;
+        window->getContent().checkNow();
+    }
+
+    // every few hours: the list again (sooner when it could not be loaded)
+    void timerCallback() override
+    {
+        if (window != nullptr)
+            window->getContent().checkNow();
+    }
+
+    // a new list: what is news (told only while the window is closed; else the list shows it)
+    void listArrived (bool ok)
+    {
+        if (settings->getBoolValue (background::keep, false))
+            startTimer (ok ? checkEvery : retryEvery);
+        if (! ok)
+        {
+            if (std::exchange (reportAll, false) && tray != nullptr)
+                tray->notify ("The plugin list could not be loaded.", {});
+            return;
+        }
+        auto& content = window->getContent();
+        auto known = juce::StringArray::fromTokens (settings->getValue (background::known), ",", {});
+        auto told = juce::StringArray::fromTokens (settings->getValue (background::told), ",", {});
+        known.removeEmptyStrings();
+        told.removeEmptyStrings();
+        auto news = findNews (content.getCatalog(), content.installedVersions(), known, told,
+                              settings->getBoolValue (background::updates, true), settings->getBoolValue (background::releases, true));
+        settings->setValue (background::known, known.joinIntoString (","));
+        settings->setValue (background::told, told.joinIntoString (","));
+        settings->saveIfNeeded();
+        auto report = std::exchange (reportAll, false);
+        if (tray == nullptr || (! report && ! window->isInBackground()))
+            return;
+        if (! news.empty())
+            tray->notify (newsText (news), news.front().id);
+        else if (report)
+            tray->notify ("Everything is up to date.", {});
     }
 
     void shutdown() override
     {
         if (settings == nullptr)
             return;
-        if (window != nullptr)
+        stopTimer();
+        tray.reset();
+        if (window != nullptr && ! window->isInBackground())
             window->saveState();
         window.reset();
         tooltips.reset();
@@ -142,13 +311,18 @@ public:
         quit();
     }
 
-    void anotherInstanceStarted (const juce::String&) override
+    // a second P0RT4L started: this one comes to the front instead (started with the computer: nothing)
+    void anotherInstanceStarted (const juce::String& commandLine) override
     {
-        if (window != nullptr)
-            window->toFront (true);
+        if (window != nullptr && ! commandLine.contains ("--tray"))
+            window->fromBackground ({});
     }
 
 private:
+    static constexpr int checkEvery = 3 * 60 * 60 * 1000, retryEvery = 15 * 60 * 1000;
+    std::unique_ptr<TrayIcon> tray;
+    juce::File home;
+    bool reportAll = false;     // (Check now: a note also when nothing is new)
     std::unique_ptr<Look> look;
     std::unique_ptr<juce::PropertiesFile> settings;
     std::unique_ptr<juce::TooltipWindow> tooltips;
