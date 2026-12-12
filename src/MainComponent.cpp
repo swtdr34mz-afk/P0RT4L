@@ -677,6 +677,7 @@ Places MainComponent::folders() const
 void MainComponent::applyFolders()
 {
     installer->setPlaces (folders());
+    Installer::Batch once (*installer);
     for (auto* r : rows)
         if (! r->busy)
             r->setInstalled (installer->find (r->info));
@@ -798,6 +799,7 @@ void MainComponent::rebuildRows()
         order.push_back (&p);
 
     juce::OwnedArray<PluginRow> fresh;
+    Installer::Batch once (*installer);     // (the folders read once for the whole list)
     for (auto* pp : order)
     {
         auto& p = *pp;
@@ -850,6 +852,7 @@ void MainComponent::moveOldInstalls()
         {
             if (safe == nullptr)
                 return;
+            Installer::Batch once (*safe->installer);
             for (auto* r : safe->rows)
                 if (! r->busy)
                     r->setInstalled (safe->installer->find (r->info));
