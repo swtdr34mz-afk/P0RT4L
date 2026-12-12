@@ -7,6 +7,9 @@ into main the release is made by itself (auto-release.yml) and the downloads are
 - [minor] New: one plugin, one copy – at the start P0RT4L removes older copies your DAW would list twice (an old version, an old name, a copy outside the SWTDR34MZ folder); if you chose your own folders, it asks first
 - CRUISE (formerly ARIA): the old ARIA files are found and replaced
 
+## 1.6.1
+- The sort MOST DOWNLOADED is gone, as download counts are no longer shown. A saved MOST DOWNLOADED setting falls back to NEWEST.
+
 ## 1.6.0
 - **Choose your formats.** INSTALL in the footer (VST3, CLAP, and AU on the Mac or LV2 on Linux) sets which plugin formats are installed and updated; new installs start with VST3 only. Unticking a format asks once whether to remove its copies or keep them. A community wish.
 
