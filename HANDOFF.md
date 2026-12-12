@@ -1,14 +1,16 @@
 # HANDOFF – P0RT4L
 
-## State (11.12.2026)
-- Branch `install-formats`: INSTALL format choice in the footer (VST3 and CLAP everywhere, plus AU on the Mac / LV2 on Linux; CLAP ships with ~8 plugins, e.g. TREEGONE, OASE, HARTERMIST).
-  - Saved in settings as `formats` (e.g. `VST3,AU`). First start: VST3 plus the formats P0RT4L already installed (no one loses updates).
-  - `Installer::setFormats` filters what an install/update puts in; a copy in an unticked format is left alone and stays in installed.json.
-  - Unticking asks once: REMOVE (`Installer::remove (info, { kind })`) or KEEP. Ticking offers ADD NOW for the installed plugins.
-  - Test: tests/installer_tests.cpp "--- formats".
+## State (12.12.2026)
+- Branch `tray-notify`: P0RT4L in the background.
+  - Closing the window: asked once (KEEP RUNNING / QUIT, `background.asked`); then Windows hides to the tray, Mac to the menu bar (no Dock icon), Linux minimises (not every desktop has a tray; the JUCE tray icon shows where there is one).
+  - Tray icon (`src/Tray.*`): click = open (at the plugin of the last note), right-click: Open / Check now / Quit.
+  - Every 3 h (15 min after a failed load) the same hub.json again; `src/Watch.*` `findNews` decides what is news (updates of installed plugins, new plugins; told once, kept in settings `background.known` / `background.told`). Notes only while the window is closed. Windows: info bubble (clicking it does nothing in JUCE: the tray icon then opens at the plugin); Mac: osascript notification (click opens nothing); Linux: notify-send with an Open action.
+  - FOLDERS > IN THE BACKGROUND: keep running, start with the computer (Run key / LaunchAgent / ~/.config/autostart, with `--tray`), notify updates / new releases.
+  - Self-update from the background passes `--tray` on; a second start brings the window to the front (`--tray` starts: nothing).
+  - `--shot x.png --tab folders`: a picture of the FOLDERS window. Tests: "--- news".
 
 ## Open
-- PR #24 (remove MOST DOWNLOADED sort) and #26 (one copy) are open from other chats.
+- Not tried on a real Windows/Mac desktop (only built by CI); Mac: opening P0RT4L from the Finder while it is in the menu bar shows no window (use the menu bar icon).
 
 ## Next
 - Nothing planned for P0RT4L after this.

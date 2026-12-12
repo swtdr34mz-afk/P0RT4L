@@ -3,6 +3,7 @@
 // installed.json, renamed, stopped halfway and removed. No internet needed; runs on Windows, the Mac and Linux.
 #include "Catalog.h"
 #include "Installer.h"
+#include "Watch.h"
 #include <iostream>
 #if ! JUCE_WINDOWS
  #include <unistd.h>
@@ -529,6 +530,69 @@ int main()
         auto after = juce::JSON::parse (installer.getManifestFile());
         CHECK (after.hasProperty ("NEW-1") && ! after.hasProperty ("OLD-1"));
         CHECK (after["NEW-1"]["version"].toString() == "0.9");
+    }
+
+    {   // the background: what is news in the list, told once only; starting with the computer
+        std::cout << "--- news" << std::endl;
+        auto list = [] (const juce::String& plugins)
+        {
+            Catalog c;
+            juce::String error;
+            c.parse ("{ \"format\": 1, \"hub\": {}, \"plugins\": [" + plugins + "] }", error);
+            return c;
+        };
+        auto one = [] (const char* id, const char* version, const char* was = "")
+        {
+            return juce::String ("{ \"id\": \"") + id + "\", \"name\": \"" + juce::String (id).replace ("-", " ") + "\", \"version\": \""
+                   + version + "\", \"was\": [" + (juce::String (was).isEmpty() ? juce::String() : "\"" + juce::String (was) + "\"") + "], \"files\": {} }";
+        };
+        juce::StringArray known, told;
+        std::map<juce::String, juce::String> installed { { "TREEGONE", "1.10.0" } };
+        // the first time: every plugin only remembered; an update of an installed one is news
+        auto news = findNews (list (one ("TREEGONE", "1.11.0") + "," + one ("OASE", "1.0.0")), installed, known, told, true, true);
+        CHECK (news.size() == 1 && news[0].update && news[0].id == "TREEGONE" && known.size() == 2);
+        CHECK (newsText (news) == "TREEGONE 1.11.0 is out");
+        // the same list again: nothing (told once)
+        news = findNews (list (one ("TREEGONE", "1.11.0") + "," + one ("OASE", "1.0.0")), installed, known, told, true, true);
+        CHECK (news.empty());
+        // a new plugin, one without a release yet (not news), a renamed one (not new) and a newer TREEGONE
+        news = findNews (list (one ("TREEGONE", "1.12.0") + "," + one ("OASE", "1.0.0") + "," + one ("HOLYMOLY", "1.0.0") + ","
+                               + one ("SOON", "") + "," + one ("OASE-2", "2.0.0", "OASE")), installed, known, told, true, true);
+        CHECK (news.size() == 2 && news[0].update && news[0].id == "TREEGONE" && news[1].id == "HOLYMOLY" && ! news[1].update);
+        CHECK (newsText (news) == "TREEGONE 1.12.0 is out\nNew: HOLYMOLY");
+        CHECK (told.size() == 1 && told[0] == "TREEGONE@1.12.0");
+        CHECK (! known.contains ("SOON") && known.contains ("OASE-2"));
+        // switched off: remembered, not told (and not told later either)
+        installed["OASE"] = "0.9.0";
+        news = findNews (list (one ("OASE", "1.0.0") + "," + one ("NEWER", "1.0.0")), installed, known, told, false, false);
+        CHECK (news.empty() && told.contains ("OASE@1.0.0") && known.contains ("NEWER"));
+        news = findNews (list (one ("OASE", "1.0.0") + "," + one ("NEWER", "1.0.0")), installed, known, told, true, true);
+        CHECK (news.empty());
+        // a version not known, or installed newer: no update
+        installed["X"] = "";
+        installed["Y"] = "2.0.0";
+        news = findNews (list (one ("X", "1.0.0") + "," + one ("Y", "1.0.0")), installed, known, told, true, false);
+        CHECK (news.empty());
+        // many at once: shortened
+        std::vector<NewsItem> many { { "A", "A", "1", true }, { "B", "B", "1", false }, { "C", "C", "1", false }, { "D", "D", "1", false } };
+        CHECK (newsText (many) == "A 1 is out\nNew: B\nand 2 more");
+
+       #if ! JUCE_WINDOWS
+        auto fakeHome = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("p0rt4l-autostart-test");
+        fakeHome.deleteRecursively();
+        CHECK (! startsWithComputer (fakeHome));
+        CHECK (setStartWithComputer (true, juce::File ("/opt/P0RT4L/P0RT4L"), fakeHome));
+        CHECK (startsWithComputer (fakeHome));
+       #if JUCE_MAC
+        auto entry = fakeHome.getChildFile ("Library/LaunchAgents/com.swtdr34mz.p0rt4l.plist").loadFileAsString();
+        CHECK (entry.contains ("<string>/opt/P0RT4L/P0RT4L</string>") && entry.contains ("<string>--tray</string>"));
+       #else
+        auto entry = fakeHome.getChildFile (".config/autostart/p0rt4l.desktop").loadFileAsString();
+        CHECK (entry.contains ("Exec=\"/opt/P0RT4L/P0RT4L\" --tray") || juce::SystemStats::getEnvironmentVariable ("APPIMAGE", {}).isNotEmpty());
+       #endif
+        CHECK (setStartWithComputer (false, {}, fakeHome) && ! startsWithComputer (fakeHome));
+        fakeHome.deleteRecursively();
+       #endif
     }
 
     std::cout << checks - failures << " / " << checks << " checks passed" << std::endl;

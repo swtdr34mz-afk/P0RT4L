@@ -56,10 +56,11 @@ juce_add_binary_data(P0RT4LData SOURCES
     fonts/JetBrainsMono-Regular.ttf
     fonts/JetBrainsMono-Bold.ttf
     fonts/JetBrainsMono-ExtraBold.ttf
-    res/logo.png)
+    res/logo.png
+    res/icon.png)
 
 # the part that knows the list, the folders and the archives - no windows (the tests use it too)
-set(P0RT4L_CORE src/Catalog.cpp src/Installer.cpp)
+set(P0RT4L_CORE src/Catalog.cpp src/Installer.cpp src/Watch.cpp)
 
 juce_add_gui_app(P0RT4L
     PRODUCT_NAME "P0RT4L"
@@ -75,6 +76,7 @@ target_sources(P0RT4L PRIVATE
     src/Look.cpp
     src/SelfUpdate.cpp
     src/Notes.cpp
+    src/Tray.cpp
     ${P0RT4L_CORE})
 target_include_directories(P0RT4L PRIVATE src)
 target_compile_definitions(P0RT4L PRIVATE ${P0RT4L_DEFS})
