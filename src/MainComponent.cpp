@@ -742,7 +742,10 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
             installer->adoptRenamed (catalog.plugins);   /* (a renamed plugin keeps its installation) */
         rebuildRows();
         if (! fromCache)
+        {
             moveOldInstalls();
+            tidyCopies();
+        }
     }
     else if (! fromCache)
     {
@@ -859,6 +862,86 @@ void MainComponent::moveOldInstalls()
             safe->layoutRows();
         });
     });
+}
+
+void MainComponent::tidyCopies()
+{
+    if (tidied || installer == nullptr)
+        return;
+    tidied = true;
+    std::vector<std::pair<PluginInfo, juce::StringArray>> todo;
+    int count = 0;
+    juce::StringArray names, files;
+    for (auto* r : rows)
+    {
+        auto extra = installer->extraCopies (r->info);
+        if (extra.isEmpty())
+            continue;
+        todo.push_back ({ r->info, extra });
+        count += extra.size();
+        names.add (r->info.name);
+        for (auto& e : extra)
+            files.add (e);
+    }
+    if (todo.empty())
+        return;
+    auto* inst = installer.get();
+    juce::Component::SafePointer<MainComponent> safe (this);
+    auto run = [safe, inst, todo, count, names]
+    {
+        if (safe == nullptr)
+            return;
+        safe->jobs.addJob ([safe, inst, todo, count, names]
+        {
+            juce::StringArray failed;
+            for (auto& [p, paths] : todo)
+                if (inst->removeCopies (p, paths).failed())
+                    failed.add (p.name);
+            juce::MessageManager::callAsync ([safe, count, names, failed]
+            {
+                if (safe == nullptr)
+                    return;
+                for (auto* r : safe->rows)
+                    if (! r->busy)
+                        r->setInstalled (safe->installer->find (r->info));
+                if (safe->bannerText.isEmpty())
+                {
+                    safe->bannerColour = failed.isEmpty() ? colours::cyan : colours::warn;
+                    safe->bannerText = failed.isEmpty()
+                        ? "Tidied up: " + juce::String (count) + " older cop" + (count == 1 ? "y" : "ies") + " removed ("
+                              + names.joinIntoString (", ") + ") - your DAW now lists each plugin once."
+                        : "Some older copies could not be removed (" + failed.joinIntoString (", ") + "): close your DAW and start P0RT4L again.";
+                }
+                safe->refreshCounts();
+                safe->layoutRows();
+                safe->resized();
+                safe->repaint();
+            });
+        });
+    };
+    // folders of the user's own choosing: ask first (the copies elsewhere may be meant to stay)
+    bool ownChoice = false;
+    for (auto k : installer->getPlaces().pluginKinds())
+        ownChoice = ownChoice || settings.getValue ("folder." + kindName (k)).isNotEmpty();
+    if (! ownChoice)
+    {
+        run();
+        return;
+    }
+    juce::String list;
+    for (int i = 0; i < juce::jmin (8, files.size()); i++)
+        list << "\n" << files[i];
+    if (files.size() > 8)
+        list << "\n... and " << (files.size() - 8) << " more";
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                                      .withTitle ("Older copies found")
+                                      .withMessage ("Your DAW would list these plugins twice: " + names.joinIntoString (", ")
+                                                    + ".\nP0RT4L keeps the copy in your chosen folder and can remove the older ones:" + list)
+                                      .withButton ("Remove them")
+                                      .withButton ("Keep them")
+                                      .withAssociatedComponent (this),
+                                  [run] (int result) { if (result == 1) run(); });
 }
 
 MainComponent::Section MainComponent::sectionOf (const PluginInfo& p)

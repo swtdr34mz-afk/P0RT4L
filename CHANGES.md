@@ -6,6 +6,10 @@ into main the release is made by itself (auto-release.yml) and the downloads are
 ## Unreleased
 - [minor] New: P0RT4L can keep running in the tray (Mac: menu bar) after its window is closed and tells you when an installed plugin has an update or a new plugin is out; it can also start with the computer. Asked once at the first close, changeable under FOLDERS.
 
+## 1.7.0
+- New: one plugin, one copy – at the start P0RT4L removes older copies your DAW would list twice (an old version, an old name, a copy outside the SWTDR34MZ folder); if you chose your own folders, it asks first
+- CRUISE (formerly ARIA): the old ARIA files are found and replaced
+
 ## 1.6.1
 - The sort MOST DOWNLOADED is gone, as download counts are no longer shown. A saved MOST DOWNLOADED setting falls back to NEWEST.
 
