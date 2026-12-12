@@ -4,7 +4,9 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
-- [minor] New: one plugin, one copy – at the start P0RT4L removes older copies your DAW would list twice (an old version, an old name, a copy outside the SWTDR34MZ folder); if you chose your own folders, it asks first
+
+## 1.7.0
+- New: one plugin, one copy – at the start P0RT4L removes older copies your DAW would list twice (an old version, an old name, a copy outside the SWTDR34MZ folder); if you chose your own folders, it asks first
 - CRUISE (formerly ARIA): the old ARIA files are found and replaced
 
 ## 1.6.1
