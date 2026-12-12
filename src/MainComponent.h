@@ -45,7 +45,7 @@ public:
 
 private:
     enum class Tab { all, installed, updates };
-    enum class Sort { newest, downloads, name };
+    enum class Sort { newest, name };
     enum class Section { synths, drums, fx, tools };
     Section section = Section::synths;
     void setSection (Section);
