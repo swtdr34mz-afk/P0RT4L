@@ -1353,9 +1353,20 @@ void MainComponent::setupFormats()
     {
         // the first time: VST3, and what P0RT4L already installed (so nothing someone has stops getting updates)
         chosen.add (Kind::vst3);
+       #if JUCE_MAC
+        chosen.add (Kind::au);    // (Logic and GarageBand only load AU)
+       #endif
         for (auto k : installer->installedKinds())
             chosen.addIfNotAlreadyThere (k);
     }
+   #if JUCE_MAC
+    // once, for everyone who started an older P0RT4L (which ticked only VST3): AU ticked too, so Logic finds the plugins
+    if (! settings.getBoolValue ("auTickedOnce", false))
+    {
+        chosen.addIfNotAlreadyThere (Kind::au);
+        settings.setValue ("auTickedOnce", true);
+    }
+   #endif
     chosen.removeIf ([this] (Kind k) { return ! formatKinds.contains (k); });
     if (chosen.isEmpty())
         chosen.add (formatKinds.isEmpty() ? Kind::vst3 : formatKinds[0]);
