@@ -569,6 +569,53 @@ static bool grantFolder (const juce::File& dir)
 }
 #endif
 
+#if JUCE_MAC
+static juce::String shQuote (const juce::String& t) { return "'" + t.replace ("'", "'\\''") + "'"; }
+static juce::String asLit (const juce::String& t) { return "\"" + t.replace ("\\", "\\\\").replace ("\"", "\\\"") + "\""; }
+
+// Mac: a folder for all users (inside /Library/Audio/Plug-Ins) made writable for this user ONCE, with the password
+// window - an access rule (ACL) for this user only, so installs and updates after that need no password:
+//   our own folder (VST3/SWTDR34MZ, CLAP/SWTDR34MZ) and all in it: every right, passed on to what comes in later
+//   a shared folder (Components): only adding there, every right on what is added later and on our own bundles already
+//   in it - the other makers' plugins stay untouched
+static bool grantFolder (const juce::File& dir)
+{
+    static juce::StringArray asked;      // (once a run per folder: a Cancel is not asked again and again)
+    if (asked.contains (dir.getFullPathName()) || ! dir.isAChildOf (juce::File ("/Library/Audio/Plug-Ins")))
+        return false;
+    asked.add (dir.getFullPathName());
+    auto user = juce::SystemStats::getLogonName();
+    if (user.isEmpty() || user.containsAnyOf (" :,\"'\\"))
+        return false;
+    auto ace = [&] (const juce::String& rights) { return shQuote ("user:" + user + " allow " + rights); };
+    const juce::String dirAll  = "list,search,add_file,add_subdirectory,delete_child,delete,readattr,writeattr,readextattr,writeextattr,readsecurity";
+    const juce::String fileAll = "read,write,append,execute,delete,readattr,writeattr,readextattr,writeextattr,readsecurity";
+    const juce::String inherit = ",file_inherit,directory_inherit";
+    auto tree = [&] (const juce::File& t)
+    {
+        auto q = shQuote (t.getFullPathName());
+        return "/usr/bin/find " + q + " -type d -exec /bin/chmod +a " + ace (dirAll + inherit) + " {} + && /usr/bin/find "
+               + q + " -type f -exec /bin/chmod +a " + ace (fileAll) + " {} +";
+    };
+    auto d = shQuote (dir.getFullPathName());
+    juce::String cmd = "/bin/mkdir -p " + d;
+    if (dir.getFileName() == Places::ownFolder)
+        cmd << " && " << tree (dir);
+    else
+    {
+        cmd << " && /bin/chmod +a " << ace ("list,search,add_file,add_subdirectory") << " " << d
+            << " && /bin/chmod +a " << ace (dirAll + inherit + ",only_inherit") << " " << d;
+        for (auto& b : dir.findChildFiles (juce::File::findDirectories, false))
+            if (! b.isSymbolicLink() && isOurBundle (b))
+                cmd << " && " << tree (b);
+    }
+    auto script = "do shell script " + asLit (cmd) + " with prompt "
+                + asLit ("P0RT4L asks once for the plugin folders for all users. After this, installs and updates need no password.")
+                + " with administrator privileges";
+    return runTool ({ "/usr/bin/osascript", "-e", script }, 300000).wasOk() && canWriteIn (dir);
+}
+#endif
+
 bool askForWriteRights (const juce::File& dir)
 {
    #if JUCE_WINDOWS
@@ -633,6 +680,10 @@ static juce::Result placeBundle (const juce::File& bundle, const juce::File& tar
         return juce::Result::ok();
     return juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName() + "." + deniedHint());
    #else
+   #if JUCE_MAC
+    if (grantFolder (dest) && (! target.exists() || canDeleteTree (target)))
+        return placeBundle (bundle, target);     // (once allowed: copied as this user, no password ever again)
+   #endif
     // a folder for all users (chosen under FOLDERS): copied there with the administrator's permission - the Mac's
     // password window (the paths as AppleScript's quoted form) or pkexec (the paths as arguments): no quoting can break it
     auto failed = juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName()
@@ -666,6 +717,10 @@ static bool deleteBundle (const juce::File& f)
         return f.deleteRecursively();
     return runElevated ({ "--elevated-delete", f.getFullPathName() }) && ! f.exists();
    #else
+   #if JUCE_MAC
+    if (grantFolder (f.getParentDirectory()) && mayDelete (f))
+        return f.deleteRecursively();
+   #endif
     return false;     // (not even tried: that would empty the bundle; the remove asks for the password)
    #endif
 }
@@ -767,7 +822,7 @@ bool Installer::makeWritable (const juce::File& dir) const
 {
     if (dir.createDirectory() && canWriteIn (dir))
         return true;
-   #if JUCE_WINDOWS
+   #if JUCE_WINDOWS || JUCE_MAC
     return grantFolder (dir);
    #else
     return false;
