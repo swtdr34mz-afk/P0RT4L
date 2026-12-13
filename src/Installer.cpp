@@ -1,6 +1,7 @@
 #include "Installer.h"
 #if ! JUCE_WINDOWS
  #include <unistd.h>
+ #include <sys/stat.h>
 #endif
 #if JUCE_WINDOWS
  #ifndef NOMINMAX
@@ -25,6 +26,31 @@ juce::String kindName (Kind k)
         case Kind::app:  return "APPS";
     }
     return {};
+}
+
+// one bundle can come in under two spellings: the manifest has it as P0RT4L wrote it, the folder scan as the disk
+// spells it (Windows and the Mac ignore upper/lower case: ...\VST3\SWTDR34MZ vs ...\vst3\swtdr34mz), or via a linked
+// folder. Compared as strings they looked like two copies, and the tidy-up deleted the one that was kept (1.7.0-1.8.3).
+static bool sameFile (const juce::File& a, const juce::File& b)
+{
+    if (a == b)
+        return true;
+   #if JUCE_WINDOWS
+    return a.getFullPathName().equalsIgnoreCase (b.getFullPathName());
+   #else
+    struct stat sa, sb;
+    if (stat (a.getFullPathName().toRawUTF8(), &sa) == 0 && stat (b.getFullPathName().toRawUTF8(), &sb) == 0)
+        return sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+    return false;
+   #endif
+}
+
+static bool hasFile (const juce::StringArray& paths, const juce::File& f)
+{
+    for (auto& p : paths)
+        if (sameFile (juce::File (p), f))
+            return true;
+    return false;
 }
 
 static juce::String extensionOf (Kind k)
@@ -370,7 +396,8 @@ Installed Installer::find (const PluginInfo& p) const
     if (auto* paths = entry.getProperty ("paths", {}).getArray())
         for (auto& path : *paths)
             if (juce::File (path.toString()).exists())
-                result.paths.addIfNotAlreadyThere (path.toString());
+                if (! hasFile (result.paths, juce::File (path.toString())))
+                    result.paths.add (path.toString());
     if (result.any())
     {
         result.byHub = true;
@@ -388,7 +415,7 @@ Installed Installer::find (const PluginInfo& p) const
             continue;     // (programs are only found by name on the Mac, and only for the tools)
         for (auto& dir : lookIn (k))
             for (auto& f : bundlesOf (dir, extensionOf (k)))
-                if (names.contains (normalise (f.getFileNameWithoutExtension())) && ! result.paths.contains (f.getFullPathName())
+                if (names.contains (normalise (f.getFileNameWithoutExtension())) && ! hasFile (result.paths, f)
                      && isOurBundle (f))
                 {
                     result.paths.add (f.getFullPathName());
@@ -1128,8 +1155,14 @@ juce::StringArray Installer::extraCopies (const PluginInfo& p) const
             continue;
         juce::Array<juce::File> copies;
         for (auto& path : found.paths)
-            if (path.endsWithIgnoreCase (ext) && juce::File (path).exists())
-                copies.add (juce::File (path));
+        {
+            juce::File f (path);
+            bool twin = false;
+            for (auto& c : copies)
+                twin = twin || sameFile (c, f);
+            if (path.endsWithIgnoreCase (ext) && f.exists() && ! twin)
+                copies.add (f);
+        }
         if (copies.size() < 2)
             continue;
         auto mine = places.folderFor (k);
@@ -1155,7 +1188,7 @@ juce::StringArray Installer::extraCopies (const PluginInfo& p) const
                 best = i;
         }
         for (int i = 0; i < copies.size(); i++)
-            if (i != best)
+            if (i != best && ! sameFile (copies.getReference (i), copies.getReference (best)))   // never the keeper itself
                 extra.add (copies.getReference (i).getFullPathName());
     }
     return extra;

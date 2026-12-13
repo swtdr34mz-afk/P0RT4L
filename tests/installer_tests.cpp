@@ -624,6 +624,22 @@ int main()
         makeBundle (pl.vst3.getParentDirectory(), "NEW 1.vst3", Kind::vst3, "1.3.0");
         auto extra2 = in2.extraCopies (p);
         CHECK (extra2.size() == 1 && extra2[0] == other.getChildFile ("OLD 1.vst3").getFullPathName());
+        // the same bundle under a second spelling (Windows/Mac: other case; here: a linked folder) is no copy -
+        // 1.7.0-1.8.3 took it for one and deleted the plugin it kept
+       #if ! JUCE_WINDOWS
+        other.getChildFile ("OLD 1.vst3").deleteRecursively();
+        pl.vst3.getParentDirectory().getChildFile ("NEW 1.vst3").deleteRecursively();
+        makeBundle (pl.vst3, "NEW 1.vst3", Kind::vst3, "1.2.0");
+        auto linked = root.getChildFile ("linked/VST3");
+        linked.getParentDirectory().createDirectory();
+        CHECK (pl.vst3.createSymbolicLink (linked, true));
+        auto pl3 = pl;
+        pl3.alsoLook = { linked };
+        Installer in3 (root.getChildFile ("data2"), pl3);
+        CHECK (in3.find (p).paths.size() == 1);
+        CHECK (in3.extraCopies (p).isEmpty());
+        CHECK (pl.vst3.getChildFile ("NEW 1.vst3").exists());
+       #endif
         root.deleteRecursively();
     }
 
