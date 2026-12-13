@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 1.8.3
 - Mac: AU is now ticked under INSTALL by default (also once for everyone updating), so the plugins show up in Logic Pro and GarageBand. Untick it if you only want VST3
 
 ## 1.8.2
