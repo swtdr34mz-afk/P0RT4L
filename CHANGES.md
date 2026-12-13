@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 1.8.4
 - Fix: on some computers P0RT4L removed the installed plugins themselves at every start ("Tidied up: … older copies removed", everything NOT INSTALLED). It took one plugin, seen under two spellings of the same folder, for two copies. Now only real older copies are removed – install your plugins once more and they stay
 
 ## 1.8.3
