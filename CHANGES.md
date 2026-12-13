@@ -4,6 +4,7 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- Fix: the self-update could stop with "Could not move the running P0RT4L aside" (e.g. when a leftover from the last update was still locked by a virus scanner). P0RT4L now tries again and, if the running copy really cannot be moved, swaps in the new version right after it has closed
 
 ## 1.8.4
 - Fix: on some computers P0RT4L removed the installed plugins themselves at every start ("Tidied up: … older copies removed", everything NOT INSTALLED). It took one plugin, seen under two spellings of the same folder, for two copies. Now only real older copies are removed – install your plugins once more and they stay
