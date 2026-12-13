@@ -4,6 +4,7 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- Fix: the self-update could stop with "Could not move the running P0RT4L aside" (e.g. when a leftover from the last update was still locked by a virus scanner). P0RT4L now tries again and, if the running copy really cannot be moved, swaps in the new version right after it has closed
 
 ## 1.8.2
 - Mac: plugins in the folders for all users no longer need the password for every install and update. P0RT4L asks once and sets up access for your user only, then installs and updates go in without asking. The plugins stay in the standard system folders

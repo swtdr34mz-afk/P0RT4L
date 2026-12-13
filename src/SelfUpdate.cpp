@@ -1,4 +1,15 @@
 #include "SelfUpdate.h"
+#if JUCE_WINDOWS
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <windows.h>
+#else
+ #include <unistd.h>
+ #include <cerrno>
+ #include <cstring>
+ #include <cstdio>
+#endif
 
 namespace p0rt4l
 {
@@ -16,11 +27,112 @@ static juce::File oldOf (const juce::File& app)
     return app.getSiblingFile (app.getFileName() + ".old");
 }
 
+// all leftovers: <name>.old, <name>.old1, <name>.old2 ... (an .old that was still locked got a new number)
 void cleanUpAfterUpdate()
 {
-    auto old = oldOf (runningApp());
-    if (old.exists())
-        old.deleteRecursively();
+    auto app = runningApp();
+    for (auto& f : app.getParentDirectory().findChildFiles (juce::File::findFilesAndDirectories, false,
+                                                             app.getFileName() + ".old*"))
+        f.deleteRecursively();
+}
+
+// rename with the system's own reason when it does not work (for the banner)
+static bool renameTo (const juce::File& from, const juce::File& to, juce::String& why)
+{
+   #if JUCE_WINDOWS
+    if (MoveFileExW (from.getFullPathName().toWideCharPointer(), to.getFullPathName().toWideCharPointer(),
+                     MOVEFILE_REPLACE_EXISTING))
+        return true;
+    auto e = GetLastError();
+    why = e == ERROR_ACCESS_DENIED ? "access denied" : e == ERROR_SHARING_VIOLATION ? "the file is in use"
+                                                                                    : "Windows error " + juce::String ((int) e);
+   #else
+    if (std::rename (from.getFullPathName().toRawUTF8(), to.getFullPathName().toRawUTF8()) == 0)
+        return true;
+    why = std::strerror (errno);
+   #endif
+    return false;
+}
+
+// the running one steps aside: to <name>.old, or to .old1, .old2 ... when an old leftover is still locked
+// (a virus scanner or the last P0RT4L still quitting); a few tries, because scanners let go after a moment
+static bool stepAside (const juce::File& app, juce::File& usedOld, juce::String& why)
+{
+    for (int attempt = 0; attempt < 4; ++attempt)
+    {
+        for (int n = 0; n < 10; ++n)
+        {
+            auto old = n == 0 ? oldOf (app) : app.getSiblingFile (app.getFileName() + ".old" + juce::String (n));
+            if (old.exists())
+                old.deleteRecursively();
+            if (old.exists() && n < 9)
+                continue;     // (still locked: next name)
+            if (renameTo (app, old, why))
+            {
+                usedOld = old;
+                return true;
+            }
+            break;
+        }
+        juce::Thread::sleep (400);
+    }
+    return false;
+}
+
+static juce::String quoted (const juce::String& s) { return "\"" + s + "\""; }
+
+// Plan B when the running one cannot step aside: the new one waits next to it as <name>.new, and a small script
+// swaps the two as soon as this P0RT4L has quit, then starts the new one. Returns the script (what to start).
+static juce::File writeSwapScript (const juce::File& fresh, const juce::File& app, juce::String& why)
+{
+    auto waiting = app.getSiblingFile (app.getFileName() + ".new");
+    waiting.deleteRecursively();
+    if (! moveOrCopy (fresh, waiting))
+    {
+        why = "could not put the new P0RT4L next to the old one";
+        return {};
+    }
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory);
+   #if JUCE_WINDOWS
+    auto pid = juce::String ((int) GetCurrentProcessId());
+    auto script = dir.getNonexistentChildFile ("p0rt4l-update", ".cmd");
+    juce::String s;
+    s << "@echo off\r\n"
+      << ":wait\r\n"
+      << "tasklist /FI \"PID eq " << pid << "\" 2>nul | find \"" << pid << "\" >nul && (ping -n 2 127.0.0.1 >nul & goto wait)\r\n"
+      << "set n=0\r\n"
+      << ":swap\r\n"
+      << "move /Y " << quoted (waiting.getFullPathName()) << " " << quoted (app.getFullPathName()) << " >nul 2>&1\r\n"
+      << "if errorlevel 1 (set /a n+=1 & ping -n 2 127.0.0.1 >nul & if %n% lss 20 goto swap)\r\n"
+      << "start \"\" " << quoted (app.getFullPathName()) << " %*\r\n"
+      << "(goto) 2>nul & del \"%~f0\"\r\n";
+   #else
+    auto pid = juce::String ((int) getpid());
+    auto script = dir.getNonexistentChildFile ("p0rt4l-update", ".sh");
+    juce::String s;
+    s << "#!/bin/sh\n"
+      << "while kill -0 " << pid << " 2>/dev/null; do sleep 0.5; done\n"
+      << "rm -rf " << quoted (app.getFullPathName()) << "\n"
+      << "mv " << quoted (waiting.getFullPathName()) << " " << quoted (app.getFullPathName()) << "\n"
+     #if JUCE_MAC
+      << "/usr/bin/xattr -dr com.apple.quarantine " << quoted (app.getFullPathName()) << " 2>/dev/null\n"
+      << "/usr/bin/open -n " << quoted (app.getFullPathName()) << " --args \"$@\"\n"
+     #else
+      << "chmod +x " << quoted (app.getFullPathName()) << "\n"
+      << quoted (app.getFullPathName()) << " \"$@\" &\n"
+     #endif
+      << "rm -f \"$0\"\n";
+   #endif
+    if (! script.replaceWithText (s))
+    {
+        waiting.deleteRecursively();
+        why = "could not write the update helper";
+        return {};
+    }
+   #if ! JUCE_WINDOWS
+    script.setExecutePermission (true);
+   #endif
+    return script;
 }
 
 // the new program in what came out of the archive
@@ -69,13 +181,20 @@ juce::Result updateSelf (const FileRef& file, const juce::File& work, const juce
 
     progress (0.95, "Replacing");
     // the running one steps aside (a rename is allowed while it runs), the new one takes its place
-    auto old = oldOf (app);
-    old.deleteRecursively();
-    if (! app.moveFileTo (old))
-        return juce::Result::fail ("Could not move the running P0RT4L aside.");
+    juce::String why;
+    juce::File old;
+    if (! stepAside (app, old, why))
+    {
+        // Plan B: swapped right after this P0RT4L has quit
+        auto script = writeSwapScript (fresh, app, why);
+        if (script == juce::File())
+            return juce::Result::fail ("Could not replace the running P0RT4L (" + why + ").");
+        installed = script;
+        return juce::Result::ok();
+    }
     if (! moveOrCopy (fresh, app))
     {
-        old.moveFileTo (app);   // (back as it was)
+        renameTo (old, app, why);   // (back as it was)
         return juce::Result::fail ("Could not put the new P0RT4L in place.");
     }
    #if JUCE_MAC
@@ -102,6 +221,17 @@ bool startUpdated (const juce::File& installed, const juce::StringArray& args)
         a.add (args[i]);
     }
     juce::StringArray cmd;
+    // Plan B: the swap script, which starts the new one itself once this one has quit
+    if (installed.hasFileExtension ("cmd"))
+        cmd = { "cmd.exe", "/c", installed.getFullPathName(), "--updated" };
+    else if (installed.hasFileExtension ("sh"))
+        cmd = { "/bin/sh", installed.getFullPathName(), "--updated" };
+    if (! cmd.isEmpty())
+    {
+        cmd.addArray (a);
+        juce::ChildProcess cp;
+        return cp.start (cmd, 0);
+    }
    #if JUCE_MAC
     cmd = { "/usr/bin/open", "-n", installed.getFullPathName(), "--args", "--updated" };
    #else
