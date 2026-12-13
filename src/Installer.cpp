@@ -1094,8 +1094,10 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     }
     progress (1.0, "Installed");
     if (leftOver.isNotEmpty())
-        return juce::Result::fail ("Installed, but an old copy is still in " + juce::File (leftOver).getParentDirectory().getFullPathName()
-                                   + " (the permission not given?) - your DAW sees it twice. Press REINSTALL and allow it, or delete it there.");
+        return juce::Result::fail ("Installed, but an older copy (from a website installer?) is still in "
+                                   + juce::File (leftOver).getParentDirectory().getFullPathName()
+                                   + " - the password was not given, so your DAW sees it twice. Press REINSTALL and allow it, or delete "
+                                   + juce::File (leftOver).getFileName() + " there by hand.");
     return juce::Result::ok();
 }
 
@@ -1192,6 +1194,22 @@ juce::StringArray Installer::extraCopies (const PluginInfo& p) const
                 extra.add (copies.getReference (i).getFullPathName());
     }
     return extra;
+}
+
+juce::Result Installer::removeLocked (const juce::StringArray& paths)
+{
+    juce::StringArray locked;
+    for (auto& path : paths)
+        if (juce::File (path).exists() && ! mayDelete (juce::File (path)))
+            locked.add (path);
+    if (locked.isEmpty())
+        return juce::Result::ok();
+    auto what = juce::String ("older copies of your plugins (from the website installers)");
+    deleteAsAdmin ? deleteAsAdmin (locked, what) : deleteWithPermission (locked, what);
+    for (auto& path : locked)
+        if (juce::File (path).exists())
+            return juce::Result::fail ("still there");
+    return juce::Result::ok();
 }
 
 juce::Result Installer::removeCopies (const PluginInfo& p, const juce::StringArray& paths)

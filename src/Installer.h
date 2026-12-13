@@ -88,6 +88,9 @@ public:
     juce::StringArray extraCopies (const PluginInfo&) const;
     // deletes those (a copy in a folder for all users with the administrator's permission) and forgets them
     juce::Result removeCopies (const PluginInfo&, const juce::StringArray& paths);
+    // the copies among paths P0RT4L may not delete itself (a website installer's .pkg put them in a folder for all
+    // users): all removed with ONE permission question; fails if any is still there
+    juce::Result removeLocked (const juce::StringArray& paths);
     // true if P0RT4L may not delete one of these on its own (in a folder for all users, or a bundle a .pkg left there
     // that belongs to the system): removing it will ask for permission
     static bool needsAdmin (const juce::StringArray& paths);
