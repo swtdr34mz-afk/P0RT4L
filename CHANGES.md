@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 1.8.6
 - Mac: older copies from the website installers (in /Library) are now explained before the password question, and all of them go with one password instead of one per plugin
 - If an older copy stays (password not given), P0RT4L now says where it is and how to remove it
 
