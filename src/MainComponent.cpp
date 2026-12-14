@@ -896,7 +896,11 @@ void MainComponent::tidyCopies()
             return;
         safe->jobs.addJob ([safe, inst, todo, count, names]
         {
-            juce::StringArray failed;
+            juce::StringArray failed, all;
+            for (auto& [p, paths] : todo)
+                all.addArray (paths);
+            // the copies only an administrator may delete (a website installer's .pkg): one password question for all
+            inst->removeLocked (all);
             for (auto& [p, paths] : todo)
                 if (inst->removeCopies (p, paths).failed())
                     failed.add (p.name);
@@ -913,7 +917,9 @@ void MainComponent::tidyCopies()
                     safe->bannerText = failed.isEmpty()
                         ? "Tidied up: " + juce::String (count) + " older cop" + (count == 1 ? "y" : "ies") + " removed ("
                               + names.joinIntoString (", ") + ") - your DAW now lists each plugin once."
-                        : "Some older copies could not be removed (" + failed.joinIntoString (", ") + "): close your DAW and start P0RT4L again.";
+                        : "Older copies of " + failed.joinIntoString (", ") + " are still there (password not given, or your DAW has "
+                              "them open) - your DAW lists them twice. Close the DAW and start P0RT4L again, or delete them in "
+                              "/Library/Audio/Plug-Ins by hand.";
                 }
                 safe->refreshCounts();
                 safe->layoutRows();
@@ -926,7 +932,10 @@ void MainComponent::tidyCopies()
     bool ownChoice = false;
     for (auto k : installer->getPlaces().pluginKinds())
         ownChoice = ownChoice || settings.getValue ("folder." + kindName (k)).isNotEmpty();
-    if (! ownChoice)
+    // copies in a folder for all users (a website installer's .pkg put them there): explained first, since removing
+    // them needs the password
+    auto admin = Installer::needsAdmin (files);
+    if (! ownChoice && ! admin)
     {
         run();
         return;
@@ -940,7 +949,10 @@ void MainComponent::tidyCopies()
                                       .withIconType (juce::MessageBoxIconType::QuestionIcon)
                                       .withTitle ("Older copies found")
                                       .withMessage ("Your DAW would list these plugins twice: " + names.joinIntoString (", ")
-                                                    + ".\nP0RT4L keeps the copy in your chosen folder and can remove the older ones:" + list)
+                                                    + ".\nP0RT4L keeps the copy in your " + (ownChoice ? "chosen " : "") + "folder and can remove the older ones:" + list
+                                                    + (admin ? "\n\nSome of them came from the website installers and sit in a folder for all users: "
+                                                               "your computer asks for your password once to remove them."
+                                                             : juce::String()))
                                       .withButton ("Remove them")
                                       .withButton ("Keep them")
                                       .withAssociatedComponent (this),
