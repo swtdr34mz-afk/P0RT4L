@@ -132,6 +132,8 @@ public:
             quit();
             return;
         }
+        if (args.contains ("--updated") && ! claimAfterUpdate())
+            return;
         cleanUpAfterUpdate();
         auto value = [&args] (const char* name) { auto i = args.indexOf (name); return i >= 0 ? args[i + 1] : juce::String(); };
 
@@ -169,6 +171,34 @@ public:
         content.onBackgroundChanged = [this] { applyBackground(); };
         home = o.home;
         applyBackground();
+    }
+
+    // After a self-update this P0RT4L was started while the old one was still quitting, so JUCE did not make it "the
+    // running P0RT4L" - a later start did not find it and opened a second one (two tray icons). So: wait until the
+    // old one is gone (up to 20 s), then claim it. (If it never goes: run on as before rather than not at all.)
+    bool claimAfterUpdate()
+    {
+        auto until = juce::Time::getMillisecondCounter() + 20000;
+        for (;;)
+        {
+            {
+                juce::InterProcessLock probe ("juceAppLock_" + getApplicationName());
+                if (probe.enter (0))
+                {
+                    probe.exit();
+                    break;
+                }
+            }
+            if (juce::Time::getMillisecondCounter() > until)
+                return true;
+            juce::Thread::sleep (200);
+        }
+        if (sendCommandLineToPreexistingInstance())
+        {
+            quit();     // (another P0RT4L was started meanwhile: that one stays)
+            return false;
+        }
+        return true;
     }
 
     // the settings of the background: the tray icon, starting with the computer
