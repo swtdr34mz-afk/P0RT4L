@@ -4,6 +4,7 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- Fixed: after P0RT4L updated itself, starting it again opened a second P0RT4L (two icons in the taskbar). Now the updated one is the only one.
 
 ## 1.8.6
 - Mac: older copies from the website installers (in /Library) are now explained before the password question, and all of them go with one password instead of one per plugin
