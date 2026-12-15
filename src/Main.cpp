@@ -69,6 +69,12 @@ public:
 
     bool isInBackground() const { return ! isVisible() || isMinimised(); }
     MainComponent& getContent() { return *content; }
+    void activeWindowStatusChanged() override
+    {
+        DocumentWindow::activeWindowStatusChanged();
+        if (isActiveWindow() && content != nullptr)
+            content->checkIfStale();
+    }
     std::function<void()> onClose;
 
     void saveState()
@@ -349,7 +355,7 @@ public:
     }
 
 private:
-    static constexpr int checkEvery = 3 * 60 * 60 * 1000, retryEvery = 15 * 60 * 1000;
+    static constexpr int checkEvery = 60 * 60 * 1000, retryEvery = 15 * 60 * 1000;
     std::unique_ptr<TrayIcon> tray;
     juce::File home;
     bool reportAll = false;     // (Check now: a note also when nothing is new)
