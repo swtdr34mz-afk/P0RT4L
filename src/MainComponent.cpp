@@ -704,6 +704,7 @@ void MainComponent::showFolders()
 void MainComponent::loadCatalog()
 {
     loading = true;
+    lastLoad = juce::Time::getMillisecondCounter();
     refreshButton.setEnabled (false);
     repaint();
     juce::Component::SafePointer<MainComponent> safe (this);

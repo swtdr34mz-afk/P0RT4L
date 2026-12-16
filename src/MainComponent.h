@@ -59,6 +59,9 @@ public:
     // be read), the settings changed under FOLDERS, and showing one plugin (a note clicked)
     void setInBackground (bool);
     void checkNow() { loadCatalog(); }
+    // the list again when the window comes to the front and the last one is older than a few minutes
+    // (a release that came while P0RT4L was open shows at once, not after the next timer)
+    void checkIfStale() { if (! loading && juce::Time::getMillisecondCounter() - lastLoad > 5u * 60u * 1000u) loadCatalog(); }
     std::function<void (bool ok)> onFreshList;
     std::function<void()> onBackgroundChanged;
     void showPlugin (const juce::String& id);
@@ -111,6 +114,7 @@ private:
     Catalog catalog;
     juce::String catalogError;
     bool loading = true, offline = false;
+    juce::uint32 lastLoad = 0;   // (when the list was last asked for: checkIfStale)
 
     juce::Image logo;
     juce::TextButton refreshButton { "REFRESH" }, updateAllButton { "UPDATE ALL" };
