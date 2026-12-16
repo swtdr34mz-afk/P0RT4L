@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 1.8.8
 - The list of plugins is loaded again whenever you bring P0RT4L to the front (and every hour in the background), so a new update shows up right away instead of hours later.
 
 ## 1.8.7
