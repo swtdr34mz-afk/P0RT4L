@@ -696,7 +696,19 @@ static juce::Result placeBundle (const juce::File& bundle, const juce::File& tar
     {
         if (target.exists() && ! target.deleteRecursively())
             return juce::Result::fail ("The old " + target.getFileName() + " could not be replaced. Is a DAW open that uses it? Close it and try again.");
-        if (! moveOrCopy (bundle, target))
+       #if JUCE_WINDOWS
+        // Windows: copied, not moved. A move keeps the access rights of the download folder (the user's AppData), and
+        // some DAWs (Ableton Live) then do not find the plugin in VST3\SWTDR34MZ; a copy takes the rights of the
+        // plugin folder, like a plugin put there by hand
+        bool placed = bundle.isDirectory() ? bundle.copyDirectoryTo (target) : bundle.copyFileTo (target);
+        if (placed)
+            bundle.deleteRecursively();
+        else
+            placed = moveOrCopy (bundle, target);
+       #else
+        bool placed = moveOrCopy (bundle, target);
+       #endif
+        if (! placed)
             return juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName() + ".");
         return juce::Result::ok();
     }
