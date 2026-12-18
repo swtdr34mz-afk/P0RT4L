@@ -4,6 +4,7 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- Windows: the plugins now go into VST3\SWTD PLUGINS – Ableton Live did not list them in the folder VST3\SWTDR34MZ. Your installed plugins are moved over by themselves the next time P0RT4L starts.
 
 ## 2.0
 - Windows: plugins installed or updated by P0RT4L now show up in Ableton Live again (they get the normal rights of the VST3 folder, like a plugin copied there by hand). Already installed plugins are fixed with their next update or a reinstall.

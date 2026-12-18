@@ -33,7 +33,15 @@ struct Places
     static Places defaults (const juce::File& home);
     // VST3 and CLAP into the folder SWTDR34MZ inside the one chosen (unless it already is that folder); what an older
     // P0RT4L put right in the chosen folder is moved in there, what someone else put there is still found
+   #if JUCE_WINDOWS
+    // Windows: not named like the maker - Ableton Live did not list the plugins in a VST3 subfolder called SWTDR34MZ
+    // (renamed, they showed up); P0RT4L 1.x/2.0 used that name, its plugins are moved over once
+    static constexpr const char* ownFolder = "SWTD PLUGINS";
+    static constexpr const char* oldOwnFolder = "SWTDR34MZ";
+   #else
     static constexpr const char* ownFolder = "SWTDR34MZ";
+    static constexpr const char* oldOwnFolder = nullptr;
+   #endif
     void useOwnFolders();
     juce::File folderFor (Kind) const;
     juce::Array<Kind> kinds() const;    // the formats this system uses, and app
