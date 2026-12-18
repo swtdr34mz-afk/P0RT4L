@@ -4,7 +4,9 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
-- [major] Windows: plugins installed or updated by P0RT4L now show up in Ableton Live again (they get the normal rights of the VST3 folder, like a plugin copied there by hand). Already installed plugins are fixed with their next update or a reinstall.
+
+## 2.0
+- Windows: plugins installed or updated by P0RT4L now show up in Ableton Live again (they get the normal rights of the VST3 folder, like a plugin copied there by hand). Already installed plugins are fixed with their next update or a reinstall.
 
 ## 1.9
 - Windows: no longer needs the Visual C++ runtime installed – fixes the plugin not showing up in some DAWs (e.g. Ableton Live on Windows 10). <!-- no-announce -->
