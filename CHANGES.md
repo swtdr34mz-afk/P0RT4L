@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 2.3
 - Mac: fixed "The old ... could not be replaced" when updating an AU in the folder for all users. P0RT4L now gives itself the right to replace its own plugins there, and asks for the password once if that is not enough.
 
 ## 2.2
