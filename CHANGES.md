@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 2.4
 - **VST3 sorted by kind**: SWTD PLUGINS/SYNTHS, /DRUMS, /FX and /TOOLS, so DAW browsers that show folders group them. Plugins already installed move over once by themselves; your projects keep loading them (rescan the plugins in your DAW once). AU and LV2 stay where they are, they have to.
 
 ## 2.3
