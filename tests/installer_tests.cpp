@@ -172,7 +172,7 @@ int main()
     places.alsoLook = { system };
     Installer installer (data, places);
     CHECK (places.vst3.isAChildOf (home));
-    CHECK (places.vst3.getFileName() == "SWTDR34MZ" && places.moveFrom.contains (places.vst3.getParentDirectory()));
+    CHECK (places.vst3.getFileName() == Places::ownFolder && places.moveFrom.contains (places.vst3.getParentDirectory()));
     {
         auto again = places;            // (once is enough: never VST3/SWTDR34MZ/SWTDR34MZ)
         again.useOwnFolders();

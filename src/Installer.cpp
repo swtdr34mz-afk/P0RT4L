@@ -138,13 +138,24 @@ Places Places::defaults (const juce::File& home)
 void Places::useOwnFolders()
 {
     for (auto* f : { &vst3, &clap })
-        if (*f != juce::File() && f->getFileName() != ownFolder)
+    {
+        if (*f == juce::File())
+            continue;
+        if (oldOwnFolder != nullptr && f->getFileName().equalsIgnoreCase (oldOwnFolder))
+            *f = f->getParentDirectory();      // (a folder chosen under an older P0RT4L: the old own folder)
+        auto base = f->getFileName() == ownFolder ? f->getParentDirectory() : *f;
+        if (f->getFileName() != ownFolder)
         {
-            auto base = *f;
             *f = base.getChildFile (ownFolder);
             moveFrom.addIfNotAlreadyThere (base);
             alsoLook.addIfNotAlreadyThere (base);
         }
+        if (oldOwnFolder != nullptr)
+        {
+            moveFrom.addIfNotAlreadyThere (base.getChildFile (oldOwnFolder));
+            alsoLook.addIfNotAlreadyThere (base.getChildFile (oldOwnFolder));
+        }
+    }
 }
 
 juce::File Places::systemFolderFor (Kind k)
@@ -920,6 +931,10 @@ juce::Result Installer::move (const PluginInfo& p)
         {
             f.deleteRecursively();     // (a copy across drives leaves the old one)
             now.add (target.getFullPathName());
+            auto from = f.getParentDirectory();     // the old own folder (Windows), once nothing is left in it
+            if (Places::oldOwnFolder != nullptr && from.getFileName().equalsIgnoreCase (Places::oldOwnFolder)
+                && from.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0)
+                from.deleteFile();
         }
         else
             now.add (path);
