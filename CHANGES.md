@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 2.2
 - **ALL** next to SYNTHS, DRUMS, FX and SWTD AUDIO: everything in one list.
 - **NOT INSTALLED** next to INSTALLED: what you don't have yet, at a glance (together with ALL: across all categories).
 
