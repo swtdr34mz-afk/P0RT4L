@@ -44,6 +44,11 @@ struct Places
    #endif
     void useOwnFolders();
     juce::File folderFor (Kind) const;
+    // where a plugin of this kind goes: VST3 into a folder for its kind of plugin inside the own folder
+    // (SWTD PLUGINS/SYNTHS, /DRUMS, /FX, /TOOLS), so DAW browsers that show folders group them; the others as folderFor
+    // (AU and LV2 must lie right in their folder, or the DAW does not find them)
+    juce::File targetFor (Kind, const PluginInfo&) const;
+    static juce::String categoryFolder (const PluginInfo&);
     juce::Array<Kind> kinds() const;    // the formats this system uses, and app
     juce::Array<Kind> pluginKinds() const;   // the same without app
     // (Mac, Linux) the folder for all users of a format, chosen under FOLDERS with ALL USERS: P0RT4L asks for the
