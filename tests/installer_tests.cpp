@@ -362,7 +362,25 @@ int main()
         CHECK_OK (inst.move (p));
         CHECK (! inst.needsMove (p) && inKind.isDirectory() && ! flat.exists());
         CHECK (inst.find (p).paths.contains (inKind.getFullPathName()));
-        CHECK_OK (inst.remove (p));
+
+        // an update stays where the plugin is (Ableton Live finds plugins by their path), with fresh file dates
+        CHECK (inKind.moveFileTo (flat));
+        places.vst3.getChildFile ("SYNTHS").deleteFile();
+        mf.replaceWithText (mf.loadFileAsString().replace (inKind.getFullPathName().replace ("\\", "\\\\"),
+                                                           flat.getFullPathName().replace ("\\", "\\\\")));
+        auto a2 = makeRelease (root, "4.1.0", "TESTSYNTH 1", false);
+        auto p2 = pluginOf (catalogJson ("4.1.0", a2));
+        CHECK_OK (inst.install (p2, anyProgress));
+        CHECK (flat.isDirectory() && ! inKind.exists() && inst.find (p2).version == "4.1.0");
+        {
+            bool fresh = true;
+            auto hourAgo = juce::Time::getCurrentTime() - juce::RelativeTime::hours (1);
+            for (auto& c : flat.findChildFiles (juce::File::findFiles, true))
+                fresh = fresh && c.getLastModificationTime() > hourAgo;
+            CHECK (fresh);
+        }
+        CHECK (inst.find (p2).paths.contains (flat.getFullPathName()));
+        CHECK_OK (inst.remove (p2));
         CHECK (! places.vst3.getChildFile ("SYNTHS").exists());
 
         auto d = pluginOf (catalogJson ("4.0.0", a));
