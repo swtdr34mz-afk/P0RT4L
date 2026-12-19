@@ -652,6 +652,17 @@ static bool grantFolder (const juce::File& dir)
                 + " with administrator privileges";
     return runTool ({ "/usr/bin/osascript", "-e", script }, 300000).wasOk() && canWriteIn (dir);
 }
+
+// Mac: a bundle that was MOVED into a shared folder (Components) kept the rights it had in the download folder, so it
+// lacks the "may be deleted" right the folder hands on to what is copied in - and the next update could not replace
+// it. It belongs to this user, so this user may add that right to it (no password).
+static bool allowDelete (const juce::File& f)
+{
+    auto user = juce::SystemStats::getLogonName();
+    if (user.isEmpty() || ! f.exists())
+        return false;
+    return runTool ({ "/bin/chmod", "+a", "user:" + user + " allow delete", f.getFullPathName() }, 20000).wasOk();
+}
 #endif
 
 bool askForWriteRights (const juce::File& dir)
@@ -703,10 +714,20 @@ static juce::Result placeBundle (const juce::File& bundle, const juce::File& tar
 {
     auto dest = target.getParentDirectory();
     dest.createDirectory();
+    bool asAdmin = false;     // (Mac: the old one could not be deleted as this user - the password window replaces it)
     if (canWriteIn (dest) && (! target.exists() || canDeleteTree (target)))
     {
-        if (target.exists() && ! target.deleteRecursively())
+        bool cleared = ! target.exists() || target.deleteRecursively();
+       #if JUCE_MAC
+        if (! cleared)
+            cleared = allowDelete (target) && target.deleteRecursively();
+        asAdmin = ! cleared;
+       #endif
+        if (! cleared && ! asAdmin)
             return juce::Result::fail ("The old " + target.getFileName() + " could not be replaced. Is a DAW open that uses it? Close it and try again.");
+    }
+    if (canWriteIn (dest) && ! asAdmin && ! target.exists())
+    {
        #if JUCE_WINDOWS
         // Windows: copied, not moved. A move keeps the access rights of the download folder (the user's AppData), and
         // some DAWs (Ableton Live) then do not find the plugin in VST3\SWTDR34MZ; a copy takes the rights of the
@@ -721,6 +742,9 @@ static juce::Result placeBundle (const juce::File& bundle, const juce::File& tar
        #endif
         if (! placed)
             return juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName() + ".");
+       #if JUCE_MAC
+        allowDelete (target);     // (so the next update can replace it without a password)
+       #endif
         return juce::Result::ok();
     }
    #if JUCE_WINDOWS
@@ -731,7 +755,7 @@ static juce::Result placeBundle (const juce::File& bundle, const juce::File& tar
     return juce::Result::fail ("Could not put " + target.getFileName() + " into " + dest.getFullPathName() + "." + deniedHint());
    #else
    #if JUCE_MAC
-    if (grantFolder (dest) && (! target.exists() || canDeleteTree (target)))
+    if (! asAdmin && grantFolder (dest) && (! target.exists() || canDeleteTree (target)))
         return placeBundle (bundle, target);     // (once allowed: copied as this user, no password ever again)
    #endif
     // a folder for all users (chosen under FOLDERS): copied there with the administrator's permission - the Mac's
@@ -761,7 +785,17 @@ static bool deleteBundle (const juce::File& f)
     if (! f.exists())
         return true;
     if (mayDelete (f))
-        return f.deleteRecursively();
+    {
+        if (f.deleteRecursively())
+            return true;
+       #if JUCE_MAC
+        if (allowDelete (f) && f.deleteRecursively())
+            return true;
+       #endif
+       #if ! JUCE_MAC
+        return false;
+       #endif
+    }
    #if JUCE_WINDOWS
     if (grantFolder (f.getParentDirectory()))
         return f.deleteRecursively();
