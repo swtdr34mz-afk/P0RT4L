@@ -197,7 +197,7 @@ int main()
         CHECK (i1.byHub && i1.version == "1.0.0");
         CHECK (i1.paths.size() == formatsHere().size());
         for (auto k : formatsHere())
-            CHECK (places.folderFor (k).getChildFile ("TESTSYNTH 1" + extOf (k)).isDirectory());
+            CHECK (places.targetFor (k, p1).getChildFile ("TESTSYNTH 1" + extOf (k)).isDirectory());
         CHECK (! places.vst3.getChildFile ("README.md").exists());
         CHECK (! places.vst3.getChildFile ("TESTSYNTH 1").exists());
         CHECK (data.getChildFile ("downloads").findChildFiles (juce::File::findFilesAndDirectories, false).isEmpty());
@@ -208,7 +208,7 @@ int main()
         CHECK (compareVersions (p2.version, installer.find (p2).version) > 0);
         CHECK_OK (installer.install (p2, anyProgress));
         CHECK (installer.find (p2).version == "1.1.0");
-        CHECK (bundleVersion (places.vst3.getChildFile ("TESTSYNTH 1.vst3")) == "1.1.0");
+        CHECK (bundleVersion (places.vst3.getChildFile ("SYNTHS/TESTSYNTH 1.vst3")) == "1.1.0");
 
         // without installed.json (put there by hand): still found, its version read from the bundle
         installer.getManifestFile().deleteFile();
@@ -224,8 +224,8 @@ int main()
         auto a3 = makeRelease (root, "1.2.0", "TESTSYNTH-1", tgz);
         auto p3 = pluginOf (catalogJson ("1.2.0", a3));
         CHECK_OK (installer.install (p3, anyProgress));
-        CHECK (! places.vst3.getChildFile ("TESTSYNTH 1.vst3").exists());
-        CHECK (places.vst3.getChildFile ("TESTSYNTH-1.vst3").isDirectory());
+        CHECK (! places.vst3.getChildFile ("SYNTHS/TESTSYNTH 1.vst3").exists());
+        CHECK (places.vst3.getChildFile ("SYNTHS/TESTSYNTH-1.vst3").isDirectory());
         CHECK (installer.find (p3).paths.size() == formatsHere().size());
 
         // stopped halfway: nothing changes
@@ -252,7 +252,7 @@ int main()
         CHECK (nested.paths.contains (wrapper.getChildFile ("TESTSYNTH-1.vst3").getFullPathName()));
         CHECK_OK (installer.install (p3, anyProgress));
         CHECK (installer.find (p3).version == "1.2.0");
-        CHECK (places.vst3.getChildFile ("TESTSYNTH-1.vst3").isDirectory());
+        CHECK (places.vst3.getChildFile ("SYNTHS/TESTSYNTH-1.vst3").isDirectory());
         CHECK (! wrapper.exists());
         CHECK (places.vst3.getChildFile ("Someone/Deeper/OTHER.vst3").isDirectory());   // (someone else's: untouched)
         places.vst3.getChildFile ("Someone").deleteRecursively();
@@ -326,7 +326,7 @@ int main()
         CHECK (::access (i.launch.toRawUTF8(), X_OK) == 0);
         CHECK (places.menuEntries.getChildFile ("swtd-sl1de.desktop").loadFileAsString().contains (i.launch));
        #endif
-        CHECK (places.vst3.getChildFile ("SL1DE.vst3").isDirectory() == withPlugin);
+        CHECK (places.vst3.getChildFile ("TOOLS/SL1DE.vst3").isDirectory() == withPlugin);
 
         // again (an update): replaced, not doubled
         CHECK_OK (installer.install (tool, anyProgress));
@@ -339,7 +339,39 @@ int main()
        #if JUCE_LINUX
         CHECK (! places.menuEntries.getChildFile ("swtd-sl1de.desktop").exists());
        #endif
-        CHECK (! places.vst3.getChildFile ("SL1DE.vst3").exists());
+        CHECK (! places.vst3.getChildFile ("TOOLS/SL1DE.vst3").exists());
+    }
+
+    // VST3 in folders by kind: one installed before them (right in the own folder) moves into SYNTHS; a drum machine
+    // goes into DRUMS; the empty folder goes after REMOVE
+    {
+        std::cout << "--- VST3 folders by kind" << std::endl;
+        Installer inst (data, places);
+        auto a = makeRelease (root, "4.0.0", "TESTSYNTH 1", false);
+        auto p = pluginOf (catalogJson ("4.0.0", a));
+        CHECK_OK (inst.install (p, anyProgress));
+        auto inKind = places.vst3.getChildFile ("SYNTHS/TESTSYNTH 1.vst3");
+        CHECK (inKind.isDirectory());
+        auto flat = places.vst3.getChildFile ("TESTSYNTH 1.vst3");      // (as P0RT4L 2.3 and older put it)
+        CHECK (inKind.moveFileTo (flat));
+        places.vst3.getChildFile ("SYNTHS").deleteFile();
+        auto mf = inst.getManifestFile();
+        mf.replaceWithText (mf.loadFileAsString().replace (inKind.getFullPathName().replace ("\\", "\\\\"),
+                                                           flat.getFullPathName().replace ("\\", "\\\\")));
+        CHECK (inst.needsMove (p));
+        CHECK_OK (inst.move (p));
+        CHECK (! inst.needsMove (p) && inKind.isDirectory() && ! flat.exists());
+        CHECK (inst.find (p).paths.contains (inKind.getFullPathName()));
+        CHECK_OK (inst.remove (p));
+        CHECK (! places.vst3.getChildFile ("SYNTHS").exists());
+
+        auto d = pluginOf (catalogJson ("4.0.0", a));
+        d.category = "drum";
+        CHECK (places.targetFor (Kind::vst3, d) == places.vst3.getChildFile ("DRUMS"));
+        d.category = "fx";
+        CHECK (places.targetFor (Kind::vst3, d) == places.vst3.getChildFile ("FX"));
+        if (formatsHere().size() > 1)
+            CHECK (places.targetFor (formatsHere()[1], d) == places.folderFor (formatsHere()[1]));     // (AU, LV2: right in their folder)
     }
 
     // installed by an older P0RT4L into a folder it no longer uses (Windows 1.0/1.1: the user's own VST3 folder): moved
@@ -352,7 +384,7 @@ int main()
         auto a = makeRelease (root, "3.0.0", "TESTSYNTH 1", false);
         auto p = pluginOf (catalogJson ("3.0.0", a));
         CHECK_OK (before.install (p, anyProgress));
-        CHECK (oldFolder.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+        CHECK (oldFolder.getChildFile ("SYNTHS/TESTSYNTH 1.vst3").isDirectory());
 
         auto pl3 = places;
         pl3.alsoLook.add (oldFolder);
@@ -363,9 +395,9 @@ int main()
         CHECK_OK (now.move (p));
         CHECK (! now.needsMove (p));
         CHECK (! oldFolder.getChildFile ("TESTSYNTH 1.vst3").exists());
-        CHECK (places.vst3.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+        CHECK (places.vst3.getChildFile ("SYNTHS/TESTSYNTH 1.vst3").isDirectory());
         auto i = now.find (p);
-        CHECK (i.byHub && i.version == "3.0.0" && i.paths.contains (places.vst3.getChildFile ("TESTSYNTH 1.vst3").getFullPathName()));
+        CHECK (i.byHub && i.version == "3.0.0" && i.paths.contains (places.vst3.getChildFile ("SYNTHS/TESTSYNTH 1.vst3").getFullPathName()));
         CHECK_OK (now.remove (p));
         CHECK (! now.find (p).any());
     }
@@ -460,7 +492,7 @@ int main()
             CHECK_OK (inst.install (p, anyProgress));
             CHECK (asked == juce::StringArray (old.getFullPathName()));
             CHECK (! old.exists());
-            CHECK (pl.vst3.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+            CHECK (pl.vst3.getChildFile ("SYNTHS/TESTSYNTH 1.vst3").isDirectory());
             CHECK_OK (inst.remove (p));
             CHECK (! inst.find (p).any());
         }
@@ -485,7 +517,7 @@ int main()
         auto a = makeRelease (root, "3.0.0", "TESTSYNTH 1", false);
         auto p = pluginOf (catalogJson ("3.0.0", a));
         CHECK_OK (inst.install (p, anyProgress));
-        CHECK (pl.vst3.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+        CHECK (pl.vst3.getChildFile ("SYNTHS/TESTSYNTH 1.vst3").isDirectory());
         CHECK (! pl.folderFor (other).getChildFile ("TESTSYNTH 1" + extOf (other)).exists());
         CHECK (inst.find (p).paths.size() == 1);
 
@@ -501,12 +533,12 @@ int main()
         auto p2 = pluginOf (catalogJson ("3.1.0", a2));
         CHECK_OK (inst.install (p2, anyProgress));
         auto kept = pl.folderFor (other).getChildFile ("TESTSYNTH 1" + extOf (other));
-        CHECK (kept.isDirectory() && bundleVersion (pl.vst3.getChildFile ("TESTSYNTH 1.vst3")) == "3.1.0");
+        CHECK (kept.isDirectory() && bundleVersion (pl.vst3.getChildFile ("SYNTHS/TESTSYNTH 1.vst3")) == "3.1.0");
         CHECK (inst.find (p2).paths.size() == 2 && inst.find (p2).version == "3.1.0");
 
         // removed in that format only
         CHECK_OK (inst.remove (p2, { other }));
-        CHECK (! kept.exists() && pl.vst3.getChildFile ("TESTSYNTH 1.vst3").isDirectory());
+        CHECK (! kept.exists() && pl.vst3.getChildFile ("SYNTHS/TESTSYNTH 1.vst3").isDirectory());
         CHECK (inst.find (p2).paths.size() == 1 && inst.find (p2).byHub);
         CHECK (inst.installedKinds() == juce::Array<Kind> ({ Kind::vst3 }));
 

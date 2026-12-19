@@ -195,6 +195,25 @@ juce::File Places::folderFor (Kind k) const
     return {};
 }
 
+juce::String Places::categoryFolder (const PluginInfo& p)
+{
+    if (p.isTool())
+        return "TOOLS";
+    if (p.category == "drum" || p.category == "drums")
+        return "DRUMS";
+    if (p.category == "fx")
+        return "FX";
+    return "SYNTHS";
+}
+
+juce::File Places::targetFor (Kind k, const PluginInfo& p) const
+{
+    auto dir = folderFor (k);
+    if (k == Kind::vst3 && dir != juce::File())
+        return dir.getChildFile (categoryFolder (p));
+    return dir;
+}
+
 juce::Array<Kind> Places::kinds() const
 {
     auto k = pluginKinds();
@@ -913,14 +932,25 @@ bool Installer::makeWritable (const juce::File& dir) const
    #endif
 }
 
-// the kind of a bundle in a folder of moveFrom, and so the folder it belongs into now
-static juce::File newHomeOf (const Places& pl, const juce::File& f)
+// the folder a bundle P0RT4L installed belongs into now, if it is not there: from a folder of moveFrom (an older
+// P0RT4L's place), and a VST3 right in the own folder (before the folders by kind) or in the wrong one of them
+static juce::File newHomeOf (const Places& pl, const juce::File& f, const PluginInfo& p)
 {
-    if (! pl.moveFrom.contains (f.getParentDirectory()))
-        return {};
+    auto parent = f.getParentDirectory();
     for (auto k : pl.pluginKinds())
-        if (f.getFileName().endsWithIgnoreCase (extensionOf (k)) && pl.folderFor (k) != f.getParentDirectory())
-            return pl.folderFor (k);
+    {
+        if (! f.getFileName().endsWithIgnoreCase (extensionOf (k)))
+            continue;
+        auto home = pl.targetFor (k, p);
+        if (home == parent)
+            return {};
+        auto own = pl.folderFor (k);
+        bool ours = pl.moveFrom.contains (parent) || parent == own
+                    || (k == Kind::vst3 && (parent.getParentDirectory() == own
+                                            || (pl.moveFrom.contains (parent.getParentDirectory())
+                                                && parent.getFileName() == Places::categoryFolder (p))));
+        return ours ? home : juce::File();
+    }
     return {};
 }
 
@@ -930,7 +960,7 @@ bool Installer::needsMove (const PluginInfo& p) const
     auto entry = loadManifest().getProperty (p.id, {});
     if (auto* paths = entry.getProperty ("paths", {}).getArray())
         for (auto& path : *paths)
-            if (juce::File (path.toString()).exists() && newHomeOf (places, juce::File (path.toString())) != juce::File())
+            if (juce::File (path.toString()).exists() && newHomeOf (places, juce::File (path.toString()), p) != juce::File())
                 return true;
     return false;
 }
@@ -953,7 +983,7 @@ juce::Result Installer::move (const PluginInfo& p)
     for (auto& path : *paths)
     {
         juce::File f (path.toString());
-        auto dest = f.exists() ? newHomeOf (pl, f) : juce::File();
+        auto dest = f.exists() ? newHomeOf (pl, f, p) : juce::File();
         if (dest == juce::File() || result.failed())
         {
             now.add (path);
@@ -967,6 +997,10 @@ juce::Result Installer::move (const PluginInfo& p)
             now.add (target.getFullPathName());
             auto from = f.getParentDirectory();     // the old own folder (Windows), once nothing is left in it
             if (Places::oldOwnFolder != nullptr && from.getFileName().equalsIgnoreCase (Places::oldOwnFolder)
+                && from.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0)
+                from.deleteFile();
+            // (a folder by kind left empty - the plugin's kind changed: goes too)
+            if (from.getParentDirectory() == pl.folderFor (Kind::vst3) && from != pl.targetFor (Kind::vst3, p)
                 && from.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0)
                 from.deleteFile();
         }
@@ -1039,7 +1073,7 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     bool newAu = false;
     for (auto& [kind, bundle] : bundles)
     {
-        auto target = pl.folderFor (kind).getChildFile (bundle.getFileName());
+        auto target = pl.targetFor (kind, p).getChildFile (bundle.getFileName());
         auto placed = placeBundle (bundle, target);
         if (placed.failed())
             return placed;
@@ -1355,8 +1389,11 @@ juce::Result Installer::remove (const PluginInfo& p, const juce::Array<Kind>& on
             continue;
         // (in a folder it may not change, plainly not even tried: that would empty the bundle and leave its shell
         // behind - on Windows the folder is made writable once (the UAC question), elsewhere the step below asks)
+        auto parent = f.getParentDirectory();
         if (! deleteBundle (f))
             stuck.add (f.getFullPathName());
+        else
+            removeEmptyWrapper (parent, places);     // (an empty folder by kind - SYNTHS, DRUMS ... - or a zip's folder)
     }
 
     // what is left in a folder it may not change: with the administrator's permission - but only bundles of ours that
