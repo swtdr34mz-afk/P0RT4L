@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- **ALL** next to SYNTHS, DRUMS, FX and SWTD AUDIO: everything in one list.
+- **NOT INSTALLED** next to INSTALLED: what you don't have yet, at a glance (together with ALL: across all categories).
 
 ## 2.1
 - Windows: the plugins now go into VST3\SWTD PLUGINS – Ableton Live did not list them in the folder VST3\SWTDR34MZ. Your installed plugins are moved over by themselves the next time P0RT4L starts.

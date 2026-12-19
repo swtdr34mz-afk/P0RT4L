@@ -534,14 +534,14 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
     installer = std::make_unique<Installer> (options.data, folders());
     setupFormats();
 
-    for (auto* b : { &refreshButton, &updateAllButton, &tabAll, &tabInstalled, &tabUpdates, &bannerButton, &foldersButton, &openButton })
+    for (auto* b : { &refreshButton, &updateAllButton, &tabAll, &tabInstalled, &tabNotInstalled, &tabUpdates, &bannerButton, &foldersButton, &openButton })
         addAndMakeVisible (b);
     styleButton (refreshButton, "ghost");
     styleButton (updateAllButton, "solid");
     styleButton (bannerButton, "solid");
     styleButton (foldersButton, "ghost");
     styleButton (openButton, "ghost");
-    for (auto* t : { &tabAll, &tabInstalled, &tabUpdates })
+    for (auto* t : { &tabAll, &tabInstalled, &tabNotInstalled, &tabUpdates })
     {
         styleButton (*t, "tab");
         t->setClickingTogglesState (false);
@@ -553,13 +553,15 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
         tab = t;
         tabAll.setToggleState (t == Tab::all, juce::dontSendNotification);
         tabInstalled.setToggleState (t == Tab::installed, juce::dontSendNotification);
+        tabNotInstalled.setToggleState (t == Tab::notInstalled, juce::dontSendNotification);
         tabUpdates.setToggleState (t == Tab::updates, juce::dontSendNotification);
         layoutRows();
     };
     tabAll.onClick = [this] { setTab (Tab::all); };
     tabInstalled.onClick = [this] { setTab (Tab::installed); };
+    tabNotInstalled.onClick = [this] { setTab (Tab::notInstalled); };
     tabUpdates.onClick = [this] { setTab (Tab::updates); };
-    auto startTab = options.shotTab.endsWith ("installed") ? Tab::installed : options.shotTab.endsWith ("updates") ? Tab::updates : Tab::all;
+    auto startTab = options.shotTab.endsWith ("notinstalled") ? Tab::notInstalled : options.shotTab.endsWith ("installed") ? Tab::installed : options.shotTab.endsWith ("updates") ? Tab::updates : Tab::all;
     setTab (startTab);
 
     for (auto* b : sectionButtons())
@@ -571,13 +573,17 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
     sectionDrums.onClick = [this] { setSection (Section::drums); };
     sectionFx.onClick = [this] { setSection (Section::fx); };
     sectionTools.onClick = [this] { setSection (Section::tools); };
+    sectionAll.onClick = [this] { setSection (Section::everything); };
+    sectionAll.setTooltip ("Everything at once: synths, drums, effects and the SWTD AUDIO tools");
     sectionTools.setTooltip ("The SWTD AUDIO tools: BR41NROD, SL1D3, SYNC0P, R3W1ND and more");
     {
         auto saved = settings.getValue ("section");
-        section = saved == "tools" ? Section::tools : saved == "drums" ? Section::drums : saved == "fx" ? Section::fx : Section::synths;
+        section = saved == "all" ? Section::everything : saved == "tools" ? Section::tools : saved == "drums" ? Section::drums : saved == "fx" ? Section::fx : Section::synths;
     }
     if (options.shotTab.startsWith ("tools"))
         section = Section::tools;
+    else if (options.shotTab.startsWith ("all-"))
+        section = Section::everything;
     else if (options.shotTab.startsWith ("drums"))
         section = Section::drums;
     for (auto* b : sectionButtons())
@@ -973,32 +979,37 @@ MainComponent::Section MainComponent::sectionOf (const PluginInfo& p)
 
 void MainComponent::refreshCounts()
 {
-    int nAll = 0, nInst = 0, nUpd = 0, nUpdEverywhere = 0;
-    int nIn[4] = { 0, 0, 0, 0 }, updIn[4] = { 0, 0, 0, 0 };
+    int nAll = 0, nInst = 0, nNot = 0, nUpd = 0, nUpdEverywhere = 0;
+    int nIn[5] = { 0, 0, 0, 0, 0 }, updIn[5] = { 0, 0, 0, 0, 0 };
     for (auto* r : rows)
     {
         auto upd = r->installed.any() && r->status() == PluginRow::Status::update;
         nUpdEverywhere += upd ? 1 : 0;
         ++nIn[(int) sectionOf (r->info)];
         updIn[(int) sectionOf (r->info)] += upd ? 1 : 0;
-        if (sectionOf (r->info) != section)
+        ++nIn[(int) Section::everything];
+        updIn[(int) Section::everything] += upd ? 1 : 0;
+        if (! inSection (r->info))
             continue;
         ++nAll;
         if (r->installed.any())
             ++nInst;
+        else
+            ++nNot;
         if (upd)
             ++nUpd;
     }
     tabAll.setButtonText ("ALL  " + juce::String (nAll));
     tabInstalled.setButtonText ("INSTALLED  " + juce::String (nInst));
+    tabNotInstalled.setButtonText ("NOT INSTALLED  " + juce::String (nNot));
     tabUpdates.setButtonText ("UPDATES  " + juce::String (nUpd));
     updateAllButton.setEnabled (nUpdEverywhere > 0);
     styleButton (updateAllButton, nUpdEverywhere > 0 ? "solid" : "ghost");
     updateAllButton.setButtonText (nUpdEverywhere > 0 ? "UPDATE ALL (" + juce::String (nUpdEverywhere) + ")" : "ALL UP TO DATE");
     // a section with updates says so on its button (UPDATE ALL counts all sections, the UPDATES tab only this one)
-    const char* sectionNames[] = { "SYNTHS", "DRUMS", "FX", "SWTD AUDIO" };
+    const char* sectionNames[] = { "SYNTHS", "DRUMS", "FX", "SWTD AUDIO", "ALL" };
     bool changed = false;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
     {
         auto text = juce::String (sectionNames[i]) + (updIn[i] > 0 ? " (" + juce::String (updIn[i]) + ")" : juce::String());
         changed = changed || sectionButtons()[i]->getButtonText() != text;
@@ -1045,9 +1056,11 @@ void MainComponent::layoutRows()
 
     for (auto* r : sorted)
     {
-        bool show = r->matches (q) && sectionOf (r->info) == section;
+        bool show = r->matches (q) && inSection (r->info);
         if (tab == Tab::installed)
             show = show && r->installed.any();
+        if (tab == Tab::notInstalled)
+            show = show && ! r->installed.any();
         if (tab == Tab::updates)
             show = show && r->status() == PluginRow::Status::update;
         r->setVisible (show);
@@ -1197,10 +1210,10 @@ void MainComponent::showPlugin (const juce::String& id)
 void MainComponent::setSection (Section s)
 {
     section = s;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         sectionButtons()[i]->setToggleState ((int) s == i, juce::dontSendNotification);
-    settings.setValue ("section", s == Section::tools ? "tools" : s == Section::drums ? "drums" : s == Section::fx ? "fx" : "synths");
-    search.setTextToShowWhenEmpty (s == Section::tools ? "Search the tools" : s == Section::drums ? "Search the drum machines"
+    settings.setValue ("section", s == Section::everything ? "all" : s == Section::tools ? "tools" : s == Section::drums ? "drums" : s == Section::fx ? "fx" : "synths");
+    search.setTextToShowWhenEmpty (s == Section::everything ? "Search everything" : s == Section::tools ? "Search the tools" : s == Section::drums ? "Search the drum machines"
                                    : s == Section::fx ? "Search the effects" : "Search the synths", colours::muted);
     refreshCounts();
     layoutRows();
@@ -1660,6 +1673,7 @@ void MainComponent::paint (juce::Graphics& g)
                          : rows.isEmpty()           ? "NO PLUGINS TO SHOW"
                          : section == Section::tools && tab == Tab::all && search.isEmpty() ? "NO TOOLS IN THE LIST YET"
                          : tab == Tab::installed    ? "NOTHING INSTALLED YET"
+                         : tab == Tab::notInstalled ? "EVERYTHING IS INSTALLED"
                          : tab == Tab::updates      ? "EVERYTHING IS UP TO DATE"
                                                     : "NOTHING FOUND";
         g.drawText (msg, viewport.getBounds(), juce::Justification::centred);
@@ -1672,7 +1686,7 @@ void MainComponent::paint (juce::Graphics& g)
     juce::StringArray parts;
     auto pl = installer->getPlaces();
     for (auto k : pl.kinds())
-        if (k != Kind::clap && (k != Kind::app || section == Section::tools))
+        if (k != Kind::clap && (k != Kind::app || section == Section::tools || section == Section::everything))
             parts.add (kindName (k) + "  " + tilde (pl.folderFor (k), options.home));
     auto textArea = foot.reduced (20, 0).withTrimmedRight (270);
     if (! formatToggles.isEmpty())
@@ -1698,7 +1712,7 @@ void MainComponent::resized()
     // the sections, as wide as their names (the hidden ones left out)
     juce::Array<juce::TextButton*> shown;
     int want = 0;
-    for (auto* b : sectionButtons())
+    for (auto* b : { &sectionAll, &sectionSynths, &sectionDrums, &sectionFx, &sectionTools })    // (ALL first)
         if (b->isVisible())
         {
             shown.add (b);
@@ -1717,8 +1731,13 @@ void MainComponent::resized()
     sortButton.setBounds (right.removeFromRight (210).withSizeKeepingCentre (210, 34));
     right.removeFromRight (10);
     search.setBounds (right.withSizeKeepingCentre (right.getWidth(), 34));
-    for (auto* t : { &tabAll, &tabInstalled, &tabUpdates })
-        t->setBounds (tabs.removeFromLeft (juce::jmin (150, tabs.getWidth() / 3)));
+    {
+        const int tabW[] = { 110, 160, 200, 150 };   // (as wide as their names and counts)
+        auto scale = juce::jmin (1.0, tabs.getWidth() / 620.0);
+        int i = 0;
+        for (auto* t : { &tabAll, &tabInstalled, &tabNotInstalled, &tabUpdates })
+            t->setBounds (tabs.removeFromLeft (juce::roundToInt (tabW[i++] * scale)));
+    }
     tabsBottom = 88 + 54;
 
     footArea = r.removeFromBottom (48);
