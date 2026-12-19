@@ -799,6 +799,17 @@ static juce::Result placeBundle (const juce::File& bundle, const juce::File& tar
    #endif
 }
 
+// every file and folder of a placed bundle dated now, as a copy made in Explorer is: the zip's own (old) dates made
+// Ableton Live 11 skip plugins P0RT4L had placed, while the same plugins copied by hand were found
+static void freshTimes (const juce::File& f)
+{
+    auto now = juce::Time::getCurrentTime();
+    f.setLastModificationTime (now);
+    if (f.isDirectory())
+        for (auto& c : f.findChildFiles (juce::File::findFilesAndDirectories, true))
+            c.setLastModificationTime (now);
+}
+
 static bool deleteBundle (const juce::File& f)
 {
     if (! f.exists())
@@ -1073,10 +1084,28 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     bool newAu = false;
     for (auto& [kind, bundle] : bundles)
     {
-        auto target = pl.targetFor (kind, p).getChildFile (bundle.getFileName());
+        // an update stays where the plugin is: Ableton Live remembers every plugin by its path, and a plugin that moved
+        // is "missing" in its projects. Only a new install goes to the folder by kind.
+        auto home = pl.targetFor (kind, p);
+        for (auto& path : before.paths)
+        {
+            juce::File was (path);
+            auto dir = was.getParentDirectory();
+            auto mine = pl.folderFor (kind);
+            if (kindOfPath (path) == kind && was.exists() && mayDelete (was)     // (a locked one, e.g. a .pkg's: not)
+                && (dir == mine || pl.alsoLook.contains (dir)
+                    || (dir.getParentDirectory() == mine
+                        && juce::StringArray { "SYNTHS", "DRUMS", "FX", "TOOLS" }.contains (dir.getFileName()))))
+            {
+                home = dir;
+                break;
+            }
+        }
+        auto target = home.getChildFile (bundle.getFileName());
         auto placed = placeBundle (bundle, target);
         if (placed.failed())
             return placed;
+        freshTimes (target);
        #if JUCE_MAC
         runTool ({ "/usr/bin/xattr", "-dr", "com.apple.quarantine", target.getFullPathName() });
         newAu = newAu || kind == Kind::au;

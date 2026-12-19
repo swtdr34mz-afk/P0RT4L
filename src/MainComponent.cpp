@@ -838,6 +838,9 @@ void MainComponent::rebuildRows()
 // DAW looks into): moved to today's folders, once, in the background
 void MainComponent::moveOldInstalls()
 {
+    // switched off: Ableton Live remembers every plugin by its path, so moving installed plugins made them "missing" in
+    // projects (and Live 11 then lost them). An installed plugin stays where it is, also through updates.
+    movedOld = true;
     if (movedOld)
         return;
     movedOld = true;

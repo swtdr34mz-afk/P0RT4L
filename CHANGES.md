@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- **Installed plugins stay where they are**, also when updated: Ableton Live remembers plugins by their location, so moving them made them go missing in projects. Only new installs go into SYNTHS, DRUMS, FX or TOOLS.
+- Plugins are placed with fresh file dates, like a copy made in Explorer. Ableton Live 11 skipped plugins with the download's old dates.
 
 ## 2.4
 - **VST3 sorted by kind**: SWTD PLUGINS/SYNTHS, /DRUMS, /FX and /TOOLS, so DAW browsers that show folders group them. Plugins already installed move over once by themselves; your projects keep loading them (rescan the plugins in your DAW once). AU and LV2 stay where they are, they have to.
