@@ -1092,7 +1092,7 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
             juce::File was (path);
             auto dir = was.getParentDirectory();
             auto mine = pl.folderFor (kind);
-            if (kindOfPath (path) == kind && was.exists()
+            if (kindOfPath (path) == kind && was.exists() && mayDelete (was)     // (a locked one, e.g. a .pkg's: not)
                 && (dir == mine || pl.alsoLook.contains (dir)
                     || (dir.getParentDirectory() == mine
                         && juce::StringArray { "SYNTHS", "DRUMS", "FX", "TOOLS" }.contains (dir.getFileName()))))
