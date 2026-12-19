@@ -15,7 +15,7 @@ struct Options
     juce::File home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
     juce::File data;                 // the settings folder (installed.json, the pictures, the last list)
     juce::File shot;                 // --shot: a picture of the window into this file, then quit (for the website/tests)
-    juce::String shotTab;            // --tab [tools-]all|installed|updates for the picture
+    juce::String shotTab;            // --tab [tools-|drums-|all-]all|installed|notinstalled|updates for the picture
     juce::String autoInstall;        // --install ID,ID: install these at the start (with --shot: for the tests)
     juce::StringArray args;          // the options P0RT4L was started with (passed on to the updated P0RT4L)
     bool updated = false;            // --updated: started by the self-update (no second try in this run)
@@ -68,14 +68,15 @@ public:
     std::map<juce::String, juce::String> installedVersions() const;   // id -> version, of what is installed
 
 private:
-    enum class Tab { all, installed, updates };
+    enum class Tab { all, installed, notInstalled, updates };
     enum class Sort { newest, name };
-    enum class Section { synths, drums, fx, tools };
+    enum class Section { synths, drums, fx, tools, everything };   // everything: all sections at once (ALL)
     Section section = Section::synths;
     void setSection (Section);
     static Section sectionOf (const PluginInfo&);
-    juce::TextButton sectionSynths { "SYNTHS" }, sectionDrums { "DRUMS" }, sectionFx { "FX" }, sectionTools { "SWTD AUDIO" };
-    juce::Array<juce::TextButton*> sectionButtons() { return { &sectionSynths, &sectionDrums, &sectionFx, &sectionTools }; }
+    juce::TextButton sectionSynths { "SYNTHS" }, sectionDrums { "DRUMS" }, sectionFx { "FX" }, sectionTools { "SWTD AUDIO" }, sectionAll { "ALL" };
+    juce::Array<juce::TextButton*> sectionButtons() { return { &sectionSynths, &sectionDrums, &sectionFx, &sectionTools, &sectionAll }; }
+    bool inSection (const PluginInfo& p) const { return section == Section::everything || sectionOf (p) == section; }
 
     void timerCallback() override;
     void loadCatalog();
@@ -118,7 +119,7 @@ private:
 
     juce::Image logo;
     juce::TextButton refreshButton { "REFRESH" }, updateAllButton { "UPDATE ALL" };
-    juce::TextButton tabAll { "ALL" }, tabInstalled { "INSTALLED" }, tabUpdates { "UPDATES" };
+    juce::TextButton tabAll { "ALL" }, tabInstalled { "INSTALLED" }, tabNotInstalled { "NOT INSTALLED" }, tabUpdates { "UPDATES" };
     juce::TextEditor search;
     juce::TextButton sortButton;
     Sort sort = Sort::newest;
