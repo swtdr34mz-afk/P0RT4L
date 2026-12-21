@@ -70,12 +70,12 @@ public:
 private:
     enum class Tab { all, installed, notInstalled, updates };
     enum class Sort { newest, name };
-    enum class Section { synths, drums, fx, tools, everything };   // everything: all sections at once (ALL)
+    enum class Section { synths, drums, fx, tools, instruments, everything };   // everything: all sections at once (ALL)
     Section section = Section::synths;
     void setSection (Section);
     static Section sectionOf (const PluginInfo&);
-    juce::TextButton sectionSynths { "SYNTHS" }, sectionDrums { "DRUMS" }, sectionFx { "FX" }, sectionTools { "SWTD AUDIO" }, sectionAll { "ALL" };
-    juce::Array<juce::TextButton*> sectionButtons() { return { &sectionSynths, &sectionDrums, &sectionFx, &sectionTools, &sectionAll }; }
+    juce::TextButton sectionSynths { "SYNTHS" }, sectionDrums { "DRUMS" }, sectionFx { "FX" }, sectionTools { "TOOLS" }, sectionInstruments { "INSTRUMENTS" }, sectionAll { "ALL" };
+    juce::Array<juce::TextButton*> sectionButtons() { return { &sectionSynths, &sectionDrums, &sectionFx, &sectionTools, &sectionInstruments, &sectionAll }; }
     bool inSection (const PluginInfo& p) const { return section == Section::everything || sectionOf (p) == section; }
 
     void timerCallback() override;

@@ -573,17 +573,21 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
     sectionDrums.onClick = [this] { setSection (Section::drums); };
     sectionFx.onClick = [this] { setSection (Section::fx); };
     sectionTools.onClick = [this] { setSection (Section::tools); };
+    sectionInstruments.onClick = [this] { setSection (Section::instruments); };
+    sectionInstruments.setTooltip ("Real instruments: pianos and more");
     sectionAll.onClick = [this] { setSection (Section::everything); };
-    sectionAll.setTooltip ("Everything at once: synths, drums, effects and the SWTD AUDIO tools");
-    sectionTools.setTooltip ("The SWTD AUDIO tools: BR41NROD, SL1D3, SYNC0P, R3W1ND and more");
+    sectionAll.setTooltip ("Everything at once: synths, drums, instruments, effects and the tools");
+    sectionTools.setTooltip ("The SWTD AUDIO tools: D4WN, BR41NROD, SL1D3, SYNC0P, R3W1ND and more");
     {
         auto saved = settings.getValue ("section");
-        section = saved == "all" ? Section::everything : saved == "tools" ? Section::tools : saved == "drums" ? Section::drums : saved == "fx" ? Section::fx : Section::synths;
+        section = saved == "all" ? Section::everything : saved == "tools" ? Section::tools : saved == "instruments" ? Section::instruments : saved == "drums" ? Section::drums : saved == "fx" ? Section::fx : Section::synths;
     }
     if (options.shotTab.startsWith ("tools"))
         section = Section::tools;
     else if (options.shotTab.startsWith ("all-"))
         section = Section::everything;
+    else if (options.shotTab.startsWith ("instruments"))
+        section = Section::instruments;
     else if (options.shotTab.startsWith ("drums"))
         section = Section::drums;
     for (auto* b : sectionButtons())
@@ -977,13 +981,15 @@ MainComponent::Section MainComponent::sectionOf (const PluginInfo& p)
         return Section::drums;
     if (p.category == "fx")
         return Section::fx;
+    if (p.category == "instrument" || p.category == "instruments")
+        return Section::instruments;
     return Section::synths;
 }
 
 void MainComponent::refreshCounts()
 {
     int nAll = 0, nInst = 0, nNot = 0, nUpd = 0, nUpdEverywhere = 0;
-    int nIn[5] = { 0, 0, 0, 0, 0 }, updIn[5] = { 0, 0, 0, 0, 0 };
+    int nIn[6] = {}, updIn[6] = {};
     for (auto* r : rows)
     {
         auto upd = r->installed.any() && r->status() == PluginRow::Status::update;
@@ -1010,16 +1016,16 @@ void MainComponent::refreshCounts()
     styleButton (updateAllButton, nUpdEverywhere > 0 ? "solid" : "ghost");
     updateAllButton.setButtonText (nUpdEverywhere > 0 ? "UPDATE ALL (" + juce::String (nUpdEverywhere) + ")" : "ALL UP TO DATE");
     // a section with updates says so on its button (UPDATE ALL counts all sections, the UPDATES tab only this one)
-    const char* sectionNames[] = { "SYNTHS", "DRUMS", "FX", "SWTD AUDIO", "ALL" };
+    const char* sectionNames[] = { "SYNTHS", "DRUMS", "FX", "TOOLS", "INSTRUMENTS", "ALL" };
     bool changed = false;
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 6; ++i)
     {
         auto text = juce::String (sectionNames[i]) + (updIn[i] > 0 ? " (" + juce::String (updIn[i]) + ")" : juce::String());
         changed = changed || sectionButtons()[i]->getButtonText() != text;
         sectionButtons()[i]->setButtonText (text);
     }
     // (a section without anything in it: hidden - FX until the first effect is out)
-    for (int i = 1; i < 4; ++i)
+    for (int i = 1; i < 5; ++i)
     {
         auto show = nIn[i] > 0 || (int) section == i;
         changed = changed || sectionButtons()[i]->isVisible() != show;
@@ -1213,10 +1219,10 @@ void MainComponent::showPlugin (const juce::String& id)
 void MainComponent::setSection (Section s)
 {
     section = s;
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 6; ++i)
         sectionButtons()[i]->setToggleState ((int) s == i, juce::dontSendNotification);
-    settings.setValue ("section", s == Section::everything ? "all" : s == Section::tools ? "tools" : s == Section::drums ? "drums" : s == Section::fx ? "fx" : "synths");
-    search.setTextToShowWhenEmpty (s == Section::everything ? "Search everything" : s == Section::tools ? "Search the tools" : s == Section::drums ? "Search the drum machines"
+    settings.setValue ("section", s == Section::everything ? "all" : s == Section::tools ? "tools" : s == Section::instruments ? "instruments" : s == Section::drums ? "drums" : s == Section::fx ? "fx" : "synths");
+    search.setTextToShowWhenEmpty (s == Section::everything ? "Search everything" : s == Section::tools ? "Search the tools" : s == Section::instruments ? "Search the instruments" : s == Section::drums ? "Search the drum machines"
                                    : s == Section::fx ? "Search the effects" : "Search the synths", colours::muted);
     refreshCounts();
     layoutRows();
@@ -1715,7 +1721,7 @@ void MainComponent::resized()
     // the sections, as wide as their names (the hidden ones left out)
     juce::Array<juce::TextButton*> shown;
     int want = 0;
-    for (auto* b : { &sectionAll, &sectionSynths, &sectionDrums, &sectionFx, &sectionTools })    // (ALL first)
+    for (auto* b : { &sectionAll, &sectionSynths, &sectionDrums, &sectionInstruments, &sectionFx, &sectionTools })    // (ALL first)
         if (b->isVisible())
         {
             shown.add (b);
