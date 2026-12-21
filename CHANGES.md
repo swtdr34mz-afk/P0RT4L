@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 2.6
 - New section **INSTRUMENTS** for real instruments (pianos and more), GRAIN PIANO first; new installs go into the VST3 folder INSTRUMENTS.
 - **SWTD AUDIO** is called **TOOLS** now.
 
