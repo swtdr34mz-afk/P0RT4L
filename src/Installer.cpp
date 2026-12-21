@@ -203,6 +203,8 @@ juce::String Places::categoryFolder (const PluginInfo& p)
         return "DRUMS";
     if (p.category == "fx")
         return "FX";
+    if (p.category == "instrument" || p.category == "instruments")
+        return "INSTRUMENTS";
     return "SYNTHS";
 }
 
@@ -1095,7 +1097,7 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
             if (kindOfPath (path) == kind && was.exists() && mayDelete (was)     // (a locked one, e.g. a .pkg's: not)
                 && (dir == mine || pl.alsoLook.contains (dir)
                     || (dir.getParentDirectory() == mine
-                        && juce::StringArray { "SYNTHS", "DRUMS", "FX", "TOOLS" }.contains (dir.getFileName()))))
+                        && juce::StringArray { "SYNTHS", "DRUMS", "FX", "TOOLS", "INSTRUMENTS" }.contains (dir.getFileName()))))
             {
                 home = dir;
                 break;

@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- New section **INSTRUMENTS** for real instruments (pianos and more), GRAIN PIANO first; new installs go into the VST3 folder INSTRUMENTS.
+- **SWTD AUDIO** is called **TOOLS** now.
 
 ## 2.5
 - **Installed plugins stay where they are**, also when updated: Ableton Live remembers plugins by their location, so moving them made them go missing in projects. Only new installs go into SYNTHS, DRUMS, FX or TOOLS.
