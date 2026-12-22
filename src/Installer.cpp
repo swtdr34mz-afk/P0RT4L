@@ -1,4 +1,5 @@
 #include "Installer.h"
+#include <juce_cryptography/juce_cryptography.h>
 #if ! JUCE_WINDOWS
  #include <unistd.h>
  #include <sys/stat.h>
@@ -929,6 +930,25 @@ static juce::File findProgram (const juce::File& dir, const juce::String& name)
     return found.isEmpty() ? juce::File() : found[0];
 }
 
+// the big data file (<something>-<needs>.pack) of an installed program, whole and unchanged; root: the installed path it
+// lies in. None: a file that is not there or not what its name says
+static juce::File findPack (const juce::StringArray& paths, const juce::String& needs, juce::File& root)
+{
+    for (auto& path : paths)
+    {
+        juce::File dir (path);
+        if (! dir.isDirectory())
+            continue;
+        for (auto& f : dir.findChildFiles (juce::File::findFiles, true, "*-" + needs + ".pack"))
+            if (juce::SHA256 (f).toHexString().startsWithIgnoreCase (needs))
+            {
+                root = dir;
+                return f;
+            }
+    }
+    return {};
+}
+
 static juce::String inUseHint()
 {
     return " Is a DAW open that uses it? Close it and try again.";
@@ -1050,20 +1070,62 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
     work.createDirectory();
     struct Cleanup { juce::File f; ~Cleanup() { f.deleteRecursively(); } } cleanup { work };
 
-    auto archive = work.getChildFile (juce::File::createLegalFileName (file.name.isNotEmpty() ? file.name
-                                                                                              : juce::URL (file.url).getFileName()));
     if (! progress (0.0, "Downloading"))
         return juce::Result::fail ("Stopped");
-    auto r = download (file.url, archive, progress);
-    if (r.failed())
-        return r;
-
-    if (! progress (0.85, "Unpacking"))
-        return juce::Result::fail ("Stopped");
     auto unpacked = work.getChildFile ("x");
-    r = extract (archive, unpacked);
-    if (r.failed())
-        return juce::Result::fail ("Could not unpack the download: " + r.getErrorMessage());
+
+    // the slim update, when the big data file it leaves out is installed already: that file is copied over from the
+    // installed copy. Anything wrong with it: the whole download, as always
+    bool slim = false;
+    auto update = p.updates.find (thisSystem());
+    if (p.isTool() && update != p.updates.end())
+    {
+        juce::File root;
+        auto pack = findPack (before.paths, update->second.needs, root);
+        if (pack.existsAsFile())
+        {
+            bool stopped = false;
+            auto watched = [&] (double v, const juce::String& what) { bool go = progress (v, what); stopped = stopped || ! go; return go; };
+            auto& ref = update->second.file;
+            auto archive = work.getChildFile (juce::File::createLegalFileName (ref.name));
+            if (download (ref.url, archive, watched).wasOk() && extract (archive, unpacked).wasOk())
+            {
+               #if JUCE_MAC
+                juce::Array<std::pair<Kind, juce::File>> apps;
+                findBundles (unpacked, { Kind::app }, apps);
+                auto into = apps.isEmpty() ? juce::File() : apps[0].second;
+               #else
+                auto program = findProgram (unpacked, p.name);
+                auto into = program.existsAsFile() ? program.getParentDirectory() : juce::File();
+               #endif
+                if (into != juce::File())
+                {
+                    auto target = into.getChildFile (pack.getRelativePathFrom (root));
+                    slim = target.getParentDirectory().createDirectory().wasOk() && pack.copyFileTo (target)
+                             && target.getSize() == pack.getSize();
+                }
+            }
+            if (stopped)
+                return juce::Result::fail ("Stopped");
+            if (! slim)
+                unpacked.deleteRecursively();
+        }
+    }
+
+    if (! slim)
+    {
+        auto archive = work.getChildFile (juce::File::createLegalFileName (file.name.isNotEmpty() ? file.name
+                                                                                                  : juce::URL (file.url).getFileName()));
+        auto r = download (file.url, archive, progress);
+        if (r.failed())
+            return r;
+
+        if (! progress (0.85, "Unpacking"))
+            return juce::Result::fail ("Stopped");
+        r = extract (archive, unpacked);
+        if (r.failed())
+            return juce::Result::fail ("Could not unpack the download: " + r.getErrorMessage());
+    }
 
     // the plugins' bundles (and on the Mac a tool's .app); a plugin's own standalone app is left out
     juce::Array<std::pair<Kind, juce::File>> bundles;

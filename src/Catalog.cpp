@@ -114,6 +114,13 @@ bool Catalog::parse (const juce::String& json, juce::String& error)
                     for (auto& t : *tags)
                         info.tags.add (t.toString());
                 info.files = readFiles (p.getProperty ("files", {}));
+                if (auto* ups = p.getProperty ("updates", {}).getDynamicObject())
+                    for (auto& u : ups->getProperties())
+                    {
+                        PluginInfo::SmallUpdate slim { readFile (u.value), u.value.getProperty ("needs", {}).toString().toLowerCase() };
+                        if (! slim.file.isEmpty() && slim.needs.length() == 8 && slim.needs.containsOnly ("0123456789abcdef"))
+                            info.updates[u.name.toString()] = slim;
+                    }
                 if (auto* rels = p.getProperty ("releases", {}).getArray())
                     for (auto& rl : *rels)
                         info.releases.push_back ({ rl.getProperty ("version", {}).toString().trimCharactersAtStart ("vV"),
