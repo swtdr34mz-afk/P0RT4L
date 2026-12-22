@@ -1074,9 +1074,9 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
         return juce::Result::fail ("Stopped");
     auto unpacked = work.getChildFile ("x");
 
-    // the small update, when the big data file it leaves out is installed already: that file is copied over from the
+    // the slim update, when the big data file it leaves out is installed already: that file is copied over from the
     // installed copy. Anything wrong with it: the whole download, as always
-    bool small = false;
+    bool slim = false;
     auto update = p.updates.find (thisSystem());
     if (p.isTool() && update != p.updates.end())
     {
@@ -1101,18 +1101,18 @@ juce::Result Installer::install (const PluginInfo& p, const Progress& progress)
                 if (into != juce::File())
                 {
                     auto target = into.getChildFile (pack.getRelativePathFrom (root));
-                    small = target.getParentDirectory().createDirectory().wasOk() && pack.copyFileTo (target)
+                    slim = target.getParentDirectory().createDirectory().wasOk() && pack.copyFileTo (target)
                              && target.getSize() == pack.getSize();
                 }
             }
             if (stopped)
                 return juce::Result::fail ("Stopped");
-            if (! small)
+            if (! slim)
                 unpacked.deleteRecursively();
         }
     }
 
-    if (! small)
+    if (! slim)
     {
         auto archive = work.getChildFile (juce::File::createLegalFileName (file.name.isNotEmpty() ? file.name
                                                                                                   : juce::URL (file.url).getFileName()));

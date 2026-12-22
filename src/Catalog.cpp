@@ -117,9 +117,9 @@ bool Catalog::parse (const juce::String& json, juce::String& error)
                 if (auto* ups = p.getProperty ("updates", {}).getDynamicObject())
                     for (auto& u : ups->getProperties())
                     {
-                        PluginInfo::SmallUpdate small { readFile (u.value), u.value.getProperty ("needs", {}).toString().toLowerCase() };
-                        if (! small.file.isEmpty() && small.needs.length() == 8 && small.needs.containsOnly ("0123456789abcdef"))
-                            info.updates[u.name.toString()] = small;
+                        PluginInfo::SmallUpdate slim { readFile (u.value), u.value.getProperty ("needs", {}).toString().toLowerCase() };
+                        if (! slim.file.isEmpty() && slim.needs.length() == 8 && slim.needs.containsOnly ("0123456789abcdef"))
+                            info.updates[u.name.toString()] = slim;
                     }
                 if (auto* rels = p.getProperty ("releases", {}).getArray())
                     for (auto& rl : *rels)

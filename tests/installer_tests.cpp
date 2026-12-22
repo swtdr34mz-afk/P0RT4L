@@ -377,14 +377,14 @@ int main()
             CHECK (zipFolder (folder, zip));
             return zip;
         };
-        auto entry = [&] (const juce::String& version, const juce::File& full, const juce::File& small)
+        auto entry = [&] (const juce::String& version, const juce::File& full, const juce::File& slim)
         {
             auto ref = [] (const juce::File& f) { return "\"name\": \"" + f.getFileName() + "\", \"url\": " + juce::JSON::toString (f.getFullPathName()); };
             Catalog c;
             juce::String error;
             CHECK (c.parse ("{ \"plugins\": [], \"tools\": [ { \"id\": \"BIGONE\", \"name\": \"BIGONE\", \"version\": \"" + version
                             + "\", \"files\": { \"" + thisSystem() + "\": { " + ref (full) + " } }, \"updates\": { \"" + thisSystem()
-                            + "\": { " + ref (small) + ", \"needs\": \"" + needs + "\" } } } ] }", error));
+                            + "\": { " + ref (slim) + ", \"needs\": \"" + needs + "\" } } } ] }", error));
             return c.plugins[0];
         };
         auto program = [&] (const PluginInfo& p) { return juce::File (installer.find (p).launch); };
