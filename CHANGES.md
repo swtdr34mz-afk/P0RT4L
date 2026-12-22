@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 2.7
 - **Smaller updates**: a program with a big data file that did not change (D4WN's dance clips) no longer downloads it again with every update. D4WN is the first, from its next versions on.
 
 ## 2.6
