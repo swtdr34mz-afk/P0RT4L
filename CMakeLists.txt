@@ -85,6 +85,7 @@ target_compile_definitions(P0RT4L PRIVATE ${P0RT4L_DEFS})
 target_link_libraries(P0RT4L PRIVATE
     P0RT4LData
     juce::juce_gui_extra
+    juce::juce_cryptography
     PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
@@ -98,5 +99,5 @@ if(P0RT4L_TESTS)
     target_include_directories(P0RT4LTests PRIVATE src)
     target_compile_definitions(P0RT4LTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
         P0RT4L_VERSION_STRING="${P0RT4L_VERSION}")
-    target_link_libraries(P0RT4LTests PRIVATE juce::juce_events juce::juce_recommended_config_flags)
+    target_link_libraries(P0RT4LTests PRIVATE juce::juce_events juce::juce_cryptography juce::juce_recommended_config_flags)
 endif()

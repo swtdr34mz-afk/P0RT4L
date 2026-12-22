@@ -3,6 +3,7 @@
 // installed.json, renamed, stopped halfway and removed. No internet needed; runs on Windows, the Mac and Linux.
 #include "Catalog.h"
 #include "Installer.h"
+#include <juce_cryptography/juce_cryptography.h>
 #include "Watch.h"
 #include <iostream>
 #if ! JUCE_WINDOWS
@@ -340,6 +341,92 @@ int main()
         CHECK (! places.menuEntries.getChildFile ("swtd-sl1de.desktop").exists());
        #endif
         CHECK (! places.vst3.getChildFile ("TOOLS/SL1DE.vst3").exists());
+    }
+
+    // a program with a big data file: the small update leaves it out and P0RT4L keeps the installed one; missing or
+    // damaged, the whole download is taken
+    {
+        std::cout << "--- small update" << std::endl;
+        juce::MemoryBlock dance;
+        for (int i = 0; i < 300000; ++i)
+            dance.append (&i, sizeof (i));
+        auto needs = juce::SHA256 (dance).toHexString().substring (0, 8);
+        auto packName = "dance-" + needs + ".pack";
+       #if JUCE_MAC
+        const juce::String prog = "BIGONE.app/Contents/MacOS/BIGONE", packAt = "BIGONE.app/Contents/Resources/" + packName;
+       #elif JUCE_WINDOWS
+        const juce::String prog = "BIGONE.exe", packAt = packName;
+       #else
+        const juce::String prog = "BIGONE", packAt = packName;
+       #endif
+        auto release = [&] (const juce::String& what, bool withPack)
+        {
+            auto folder = root.getChildFile ("build-" + what).getChildFile ("BIGONE");
+            folder.deleteRecursively();
+           #if JUCE_MAC
+            write (folder.getChildFile ("BIGONE.app/Contents/Info.plist"),
+                   "<plist><dict><key>CFBundleIdentifier</key><string>com.swtdr34mz.bigone</string></dict></plist>");
+           #endif
+            write (folder.getChildFile (prog), "program " + what);
+            if (withPack)
+            {
+                folder.getChildFile (packAt).getParentDirectory().createDirectory();
+                CHECK (folder.getChildFile (packAt).replaceWithData (dance.getData(), dance.getSize()));
+            }
+            auto zip = root.getChildFile ("BIGONE-" + what + ".zip");
+            CHECK (zipFolder (folder, zip));
+            return zip;
+        };
+        auto entry = [&] (const juce::String& version, const juce::File& full, const juce::File& small)
+        {
+            auto ref = [] (const juce::File& f) { return "\"name\": \"" + f.getFileName() + "\", \"url\": " + juce::JSON::toString (f.getFullPathName()); };
+            Catalog c;
+            juce::String error;
+            CHECK (c.parse ("{ \"plugins\": [], \"tools\": [ { \"id\": \"BIGONE\", \"name\": \"BIGONE\", \"version\": \"" + version
+                            + "\", \"files\": { \"" + thisSystem() + "\": { " + ref (full) + " } }, \"updates\": { \"" + thisSystem()
+                            + "\": { " + ref (small) + ", \"needs\": \"" + needs + "\" } } } ] }", error));
+            return c.plugins[0];
+        };
+        auto program = [&] (const PluginInfo& p) { return juce::File (installer.find (p).launch); };
+        auto text = [&] (const PluginInfo& p)
+        {
+           #if JUCE_MAC
+            return program (p).getChildFile ("Contents/MacOS/BIGONE").loadFileAsString();
+           #else
+            return program (p).loadFileAsString();
+           #endif
+        };
+        auto pack = [&] (const PluginInfo& p)
+        {
+           #if JUCE_MAC
+            return program (p).getChildFile ("Contents/Resources").getChildFile (packName);
+           #else
+            return program (p).getSiblingFile (packName);
+           #endif
+        };
+        auto whole = [&] (const PluginInfo& p) { juce::MemoryBlock b; return pack (p).loadFileAsData (b) && b == dance; };
+
+        // new: the whole download, although there is a small one
+        auto p1 = entry ("1.0", release ("full1", true), release ("small1", false));
+        CHECK_OK (installer.install (p1, anyProgress));
+        CHECK (text (p1) == "program full1" && whole (p1));
+        // an update: the small one, the data file stays
+        auto p2 = entry ("1.1", release ("full2", true), release ("small2", false));
+        CHECK_OK (installer.install (p2, anyProgress));
+        CHECK (text (p2) == "program small2" && whole (p2) && installer.find (p2).version == "1.1");
+        // the small one is not there: the whole one
+        auto gone = p2;
+        gone.updates[thisSystem()].file.url = root.getChildFile ("missing.zip").getFullPathName();
+        CHECK_OK (installer.install (gone, anyProgress));
+        CHECK (text (p2) == "program full2" && whole (p2));
+        // stopped: nothing changes
+        CHECK (installer.install (p2, [] (double, const juce::String&) { return false; }).failed());
+        CHECK (text (p2) == "program full2" && whole (p2));
+        // the installed data file is damaged: the whole one repairs it
+        pack (p2).replaceWithText ("broken");
+        CHECK_OK (installer.install (p2, anyProgress));
+        CHECK (text (p2) == "program full2" && whole (p2));
+        CHECK_OK (installer.remove (p2));
     }
 
     // VST3 in folders by kind: one installed before them (right in the own folder) moves into SYNTHS; a drum machine

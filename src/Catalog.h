@@ -44,6 +44,10 @@ struct PluginInfo
     bool isWeb() const { return kind == "web"; }
     juce::StringArray tags;
     std::map<juce::String, FileRef> files;   // "windows" / "mac" / "linux"
+    // (a program with a big data file, e.g. D4WN's dance clips) the same download without that file, for a computer that
+    // has it already. needs: the first 8 digits of the file's SHA-256; it is called <something>-<needs>.pack
+    struct SmallUpdate { FileRef file; juce::String needs; };
+    std::map<juce::String, SmallUpdate> updates;
 
     FileRef fileFor (const juce::String& system) const;
 };
