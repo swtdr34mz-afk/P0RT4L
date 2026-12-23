@@ -153,6 +153,14 @@ int main()
         CHECK (c.plugins[1].releases.size() == 1 && c.plugins[1].releases[0].notes == "only the newest");
     }
 
+    // the collection's name comes with its plugins; the others have none
+    {
+        Catalog c;
+        juce::String error;
+        CHECK (c.parse ("{\"plugins\": [ {\"id\": \"A\", \"collection\": \"D4WN COLLECTION\"}, {\"id\": \"B\"} ] }", error));
+        CHECK (c.plugins[0].collection == "D4WN COLLECTION" && c.plugins[1].collection.isEmpty());
+    }
+
     // a list that is no list
     {
         Catalog c;
