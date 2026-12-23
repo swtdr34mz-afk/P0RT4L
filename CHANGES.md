@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 2.8
 - **The D4WN COLLECTION in one go**: FX has one button that installs all 20 effects. If you have some of them already, it installs only the rest.
 
 ## 2.7
