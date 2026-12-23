@@ -15,13 +15,14 @@ struct Options
     juce::File home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
     juce::File data;                 // the settings folder (installed.json, the pictures, the last list)
     juce::File shot;                 // --shot: a picture of the window into this file, then quit (for the website/tests)
-    juce::String shotTab;            // --tab [tools-|drums-|all-]all|installed|notinstalled|updates for the picture
-    juce::String autoInstall;        // --install ID,ID: install these at the start (with --shot: for the tests)
+    juce::String shotTab;            // --tab [tools-|drums-|fx-|all-]all|installed|notinstalled|updates for the picture
+    juce::String autoInstall;        // --install ID,ID: install these at the start (with --shot: for the tests); "collection": the whole one
     juce::StringArray args;          // the options P0RT4L was started with (passed on to the updated P0RT4L)
     bool updated = false;            // --updated: started by the self-update (no second try in this run)
 };
 
 class PluginRow;
+class CollectionStrip;
 
 // the settings of the background (FOLDERS > IN THE BACKGROUND; see Watch.h)
 namespace background
@@ -88,6 +89,13 @@ private:
     Places folders() const;
     void applyFolders();
     void updateAll();
+    // the collection (the D4WN COLLECTION: 20 effects that belong together): a strip above the FX list installs all of it
+    // that is missing, one after the other; gone once everything is there
+    std::unique_ptr<CollectionStrip> strip;
+    juce::StringArray collectionRun;      // what the strip's button is installing (ids), empty: nothing
+    void installCollection();
+    void stopCollection();
+    void refreshCollection();
     // INSTALL in the footer: the plugin formats to install (only those the system has; only shown with more than one)
     void setupFormats();
     void formatClicked (int index);

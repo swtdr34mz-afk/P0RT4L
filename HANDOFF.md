@@ -9,6 +9,10 @@
   - Self-update from the background passes `--tray` on; a second start brings the window to the front (`--tray` starts: nothing).
   - `--shot x.png --tab folders`: a picture of the FOLDERS window. Tests: "--- news".
 
+- D4WN COLLECTION (23.12.2026): the strip above the FX list (`CollectionStrip`, `installCollection`) installs every plugin whose hub.json
+  entry has a `collection` name (hub_catalog.py on the homepage: every card with `data-pack`). Gone once all are there.
+  Tests by hand: `--tab fx-all --install collection`, with `--home`/`--data` in a scratch folder.
+
 ## Open
 - Not tried on a real Windows/Mac desktop (only built by CI); Mac: opening P0RT4L from the Finder while it is in the menu bar shows no window (use the menu bar icon).
 

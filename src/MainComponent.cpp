@@ -314,6 +314,92 @@ private:
 };
 
 //======================================================================================================================
+// the strip above the FX list: the collection's name, how much of it is there, and one button for the rest
+class CollectionStrip : public juce::Component
+{
+public:
+    static constexpr int height = 76;
+
+    CollectionStrip (std::function<void()> install, std::function<void()> stop)
+    {
+        addAndMakeVisible (button);
+        button.onClick = [this, install, stop] { if (running) stop(); else install(); };
+    }
+
+    // total: the plugins there are for this system; there: installed ones; failed: tried and not installed;
+    // done / of: how far the button's run is (of 0: not running)
+    void set (const juce::String& n, int total_, int there_, int failed_, int done_, int of_)
+    {
+        name = n; total = total_; there = there_; failed = failed_; done = done_; of = of_;
+        running = of > 0;
+        styleButton (button, running ? "ghost" : "solid");
+        auto missing = total - there;
+        button.setButtonText (running ? "STOP" : there == 0 ? "INSTALL ALL " + juce::String (total) : "INSTALL " + juce::String (missing) + " MORE");
+        repaint();
+    }
+    bool wanted() const { return running || (total > 1 && there < total); }
+
+    void paint (juce::Graphics& g) override
+    {
+        using namespace colours;
+        auto& look = Look::get();
+        auto r = getLocalBounds();
+        g.setColour (panel2);
+        g.fillRect (r);
+        g.setColour (cyan.withAlpha (0.45f));
+        g.drawRect (r, 1);
+        g.setColour (cyan);
+        g.fillRect (r.withWidth (3));
+
+        auto t = r.reduced (18, 13);
+        t.setRight (button.getX() - 18);
+        g.setFont (look.mono (19.0f, 2).withExtraKerningFactor (0.08f));
+        g.drawText (name, t.removeFromTop (26), juce::Justification::centredLeft);
+        g.setFont (look.sans (15.0f));
+        juce::String s;
+        if (running)
+        {
+            s = "Installing " + juce::String (juce::jmin (done + 1, of)) + " of " + juce::String (of);
+            g.setColour (text);
+        }
+        else if (failed > 0)
+        {
+            s = juce::String (failed) + " could not be installed. Press the button to try again.";
+            g.setColour (bad);
+        }
+        else
+        {
+            s = juce::String (total) + " effects that belong together, installed in one go"
+                + (there > 0 ? ". " + juce::String (there) + " of them are already there." : juce::String ("."));
+            if (there == 1)
+                s = s.replace ("1 of them are", "1 of them is");
+            g.setColour (text.withAlpha (0.86f));
+        }
+        g.drawText (s, t, juce::Justification::centredLeft);
+        if (running)
+        {
+            auto bar = r.removeFromBottom (4);
+            g.setColour (line);
+            g.fillRect (bar);
+            g.setColour (cyan);
+            g.fillRect (bar.withWidth (bar.getWidth() * done / of));
+        }
+    }
+
+    void resized() override
+    {
+        auto w = juce::jlimit (150, 200, getWidth() / 6);       // (in line with the buttons of the list)
+        button.setBounds (getLocalBounds().reduced (14, 0).removeFromRight (w).withSizeKeepingCentre (w, 36));
+    }
+
+private:
+    juce::TextButton button;
+    juce::String name;
+    int total = 0, there = 0, failed = 0, done = 0, of = 0;
+    bool running = false;
+};
+
+//======================================================================================================================
 // FOLDERS: where each format goes (the user's folders unless chosen otherwise)
 class FoldersPanel : public juce::Component
 {
@@ -530,6 +616,8 @@ private:
 //======================================================================================================================
 MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : options (o), settings (s)
 {
+    strip = std::make_unique<CollectionStrip> ([this] { installCollection(); }, [this] { stopCollection(); });
+    listHolder.addChildComponent (*strip);
     logo = juce::ImageCache::getFromMemory (BinaryData::logo_png, BinaryData::logo_pngSize);
     installer = std::make_unique<Installer> (options.data, folders());
     setupFormats();
@@ -586,6 +674,8 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
         section = Section::tools;
     else if (options.shotTab.startsWith ("all-"))
         section = Section::everything;
+    else if (options.shotTab.startsWith ("fx"))
+        section = Section::fx;
     else if (options.shotTab.startsWith ("instruments"))
         section = Section::instruments;
     else if (options.shotTab.startsWith ("drums"))
@@ -1043,6 +1133,15 @@ void MainComponent::layoutRows()
     int y = 0;
     const int h = 176, gap = 12;
     auto q = search.getText().trim();
+
+    refreshCollection();
+    auto withStrip = section == Section::fx && (tab == Tab::all || tab == Tab::notInstalled) && q.isEmpty() && strip->wanted();
+    strip->setVisible (withStrip);
+    if (withStrip)
+    {
+        strip->setBounds (0, 0, w, CollectionStrip::height);
+        y = CollectionStrip::height + gap;
+    }
 
     // the order: NEWEST (the newest release first) or A-Z; what has no download for this
     // system always at the end
@@ -1536,6 +1635,43 @@ void MainComponent::updateAll()
             installPlugin (r->info.id);
 }
 
+void MainComponent::installCollection()
+{
+    collectionRun.clear();
+    for (auto* r : rows)
+        if (r->info.collection.isNotEmpty() && r->canInstall() && ! r->installed.any())
+        {
+            collectionRun.add (r->info.id);
+            installPlugin (r->info.id);       // (one that is working already goes on)
+        }
+    layoutRows();
+}
+
+void MainComponent::stopCollection()
+{
+    for (auto& id : collectionRun)
+        stopPlugin (id);
+}
+
+void MainComponent::refreshCollection()
+{
+    juce::String name;
+    int total = 0, there = 0, failed = 0, working = 0;
+    for (auto* r : rows)
+    {
+        if (r->info.collection.isEmpty() || ! r->canInstall())
+            continue;
+        name = r->info.collection;
+        ++total;
+        there += r->installed.any() ? 1 : 0;
+        failed += ! r->installed.any() && r->error.isNotEmpty() ? 1 : 0;
+        working += r->busy && collectionRun.contains (r->info.id) ? 1 : 0;
+    }
+    if (working == 0)
+        collectionRun.clear();
+    strip->set (name, total, there, failed, collectionRun.size() - working, collectionRun.size());
+}
+
 //======================================================================================================================
 juce::Image MainComponent::imageFor (const juce::String& url)
 {
@@ -1599,7 +1735,9 @@ void MainComponent::timerCallback()
 
     if (options.autoInstall.isNotEmpty() && ! loading && ! rows.isEmpty())
     {
-        for (auto& id : juce::StringArray::fromTokens (options.autoInstall, ",", {}))
+        if (options.autoInstall == "collection")
+            installCollection();
+        else for (auto& id : juce::StringArray::fromTokens (options.autoInstall, ",", {}))
             installPlugin (id);
         options.autoInstall.clear();
     }

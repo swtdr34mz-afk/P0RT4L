@@ -17,6 +17,7 @@ Silicon and Intel) and **Linux**. Part of the SWTD AUDIO series.
   `~/.local/opt/swtd-audio` with a menu entry) and starts them with **START**; W1R3D opens in the browser.
 - Shows for each one: **not installed**, **installed** (with the version) or **update** waiting.
 - **INSTALL**, **UPDATE**, **REMOVE**, and **UPDATE ALL** for everything at once.
+- **D4WN COLLECTION**: one button in FX installs all of its effects (or the ones still missing).
 - Installs into the usual plugin folders (on Windows the one every DAW looks into: Windows asks once for the rights):
 
   | | VST3 | AU | LV2 |
