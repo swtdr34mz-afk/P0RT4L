@@ -123,6 +123,27 @@ jobs:
           mkdir -p pkgsrc && cp -R "$app" pkgsrc/
           packaging/macos/build_pkg.sh pkgsrc "P0RT4L-$v-macOS.pkg" "$v"
 
+      - name: start test with the real list (macOS)
+        # P0RT4L 2.8 crashed at the start on Macs: open the app with the live hub.json and stop the release if it dies;
+        # the crash report goes into the log
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p real && curl -sfL -o real/hub.json https://swtdr34mz-afk.github.io/hub.json || echo '{"format":1,"plugins":[]}' > real/hub.json
+          app="build/P0RT4L_artefacts/Release/P0RT4L.app/Contents/MacOS/P0RT4L"
+          set +e
+          for tab in all fx-all tools-all; do
+            "$app" --catalog "$PWD/real/hub.json" --home "$PWD/real/home" --data "$PWD/real/data" --tab $tab --shot "$PWD/mac-$tab.png" &
+            pid=$!; for i in $(seq 60); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+            kill -0 $pid 2>/dev/null && { kill $pid; echo "$tab: still running after 60 s"; }
+            wait $pid; rc=$?; echo "$tab: exit $rc"
+            if [ ! -s "mac-$tab.png" ]; then
+              echo "::error::P0RT4L did not start on the Mac ($tab)"
+              sleep 5; for f in ~/Library/Logs/DiagnosticReports/P0RT4L*; do [ -f "$f" ] && head -c 12000 "$f"; done
+              exit 1
+            fi
+          done
+
       - name: a picture of the window (Linux)
         # the app with a made-up list, so a broken window shows up here (and the picture is under Artifacts)
         if: runner.os == 'Linux'
