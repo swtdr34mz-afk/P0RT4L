@@ -143,6 +143,18 @@ jobs:
               exit 1
             fi
           done
+          # like a user: the D4WN COLLECTION installed, then a normal start (no picture) that has to stay up
+          "$app" --catalog "$PWD/real/hub.json" --home "$PWD/real/home" --data "$PWD/real/data" --tab fx-all --install collection --shot "$PWD/mac-installed.png" &
+          pid=$!; for i in $(seq 240); do kill -0 $pid 2>/dev/null || break; sleep 1; done; kill $pid 2>/dev/null; wait $pid; echo "install run: exit $?"
+          ls real/home/Library/Audio/Plug-Ins/VST3 2>/dev/null | head -30
+          "$app" --catalog "$PWD/real/hub.json" --home "$PWD/real/home" --data "$PWD/real/data" &
+          pid=$!; sleep 30
+          if ! kill -0 $pid 2>/dev/null; then
+            wait $pid; echo "::error::P0RT4L died after a normal start (exit $?)"
+            sleep 5; for f in ~/Library/Logs/DiagnosticReports/P0RT4L*; do [ -f "$f" ] && head -c 12000 "$f"; done
+            exit 1
+          fi
+          kill $pid; echo "normal start: still running after 30 s"
 
       - name: a picture of the window (Linux)
         # the app with a made-up list, so a broken window shows up here (and the picture is under Artifacts)
