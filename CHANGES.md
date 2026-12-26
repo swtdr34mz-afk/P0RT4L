@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 2.9
 - P0RT4L starts again for everyone who had a plugin installed that has a new name since (2.8 closed right at the start). If 2.8 does not open for you, download 2.9 once from the homepage: it cannot update itself while it does not start.
 
 ## 2.8
