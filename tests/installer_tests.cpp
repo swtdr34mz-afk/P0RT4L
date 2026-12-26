@@ -675,6 +675,16 @@ int main()
         auto after = juce::JSON::parse (installer.getManifestFile());
         CHECK (after.hasProperty ("NEW-1") && ! after.hasProperty ("OLD-1"));
         CHECK (after["NEW-1"]["version"].toString() == "0.9");
+        for (int n = 1; n <= 40; ++n)     /* many installed: adding the new name moves the list (a crash at the start in 2.8) */
+        {
+            juce::String m = "{ \"OLD-1\": { \"version\": \"0.9\", \"paths\": [] }";
+            for (int k = 0; k < n; ++k)
+                m << ", \"P" << k << "\": { \"version\": \"1.0\", \"paths\": [] }";
+            installer.getManifestFile().replaceWithText (m + " }");
+            installer.adoptRenamed (c.plugins);
+            auto a = juce::JSON::parse (installer.getManifestFile());
+            CHECK (a["NEW-1"]["version"].toString() == "0.9" && ! a.hasProperty ("OLD-1"));
+        }
     }
 
     {   // the background: what is news in the list, told once only; starting with the computer

@@ -359,7 +359,9 @@ void Installer::adoptRenamed (const std::vector<PluginInfo>& plugins)
         for (auto& old : p.was)
             if (o != nullptr && ! o->hasProperty (p.id) && o->hasProperty (old))
             {
-                o->setProperty (p.id, o->getProperty (old));
+                auto entry = o->getProperty (old);     /* (a copy: adding p.id can move the list, and with it a reference -
+                                                           P0RT4L 2.8 crashed at the start on a Mac with a renamed plugin) */
+                o->setProperty (p.id, entry);
                 o->removeProperty (old);
                 changed = true;
             }
