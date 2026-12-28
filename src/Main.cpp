@@ -15,6 +15,28 @@
 
 namespace p0rt4l
 {
+// where P0RT4L keeps its settings and lists. Linux: $XDG_DATA_HOME/P0RT4L (~/.local/share/P0RT4L), not a folder
+// right in the home folder (JUCE's default); an old ~/P0RT4L moves over once
+static juce::File defaultDataFolder (const juce::PropertiesFile::Options& po)
+{
+   #if JUCE_LINUX || JUCE_BSD
+    auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+    auto xdg = juce::SystemStats::getEnvironmentVariable ("XDG_DATA_HOME", {});
+    auto base = xdg.startsWithChar ('/') ? juce::File (xdg) : home.getChildFile (".local/share");
+    auto dir = base.getChildFile ("P0RT4L");
+    auto old = home.getChildFile ("P0RT4L");
+    if (old.isDirectory() && ! dir.exists())
+    {
+        base.createDirectory();
+        if (! old.moveFileTo (dir) && old.copyDirectoryTo (dir))
+            old.deleteRecursively();
+    }
+    return dir;
+   #else
+    return po.getDefaultFile().getParentDirectory();
+   #endif
+}
+
 class MainWindow : public juce::DocumentWindow
 {
 public:
@@ -161,7 +183,7 @@ public:
         if (auto d = value ("--data"); d.isNotEmpty())
             o.data = juce::File::getCurrentWorkingDirectory().getChildFile (d);
         else
-            o.data = po.getDefaultFile().getParentDirectory();
+            o.data = defaultDataFolder (po);
         o.data.createDirectory();
         settings = std::make_unique<juce::PropertiesFile> (o.data.getChildFile ("P0RT4L.settings"), po);
 

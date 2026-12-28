@@ -4,6 +4,7 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- Linux: settings and lists now live in ~/.local/share/P0RT4L (or $XDG_DATA_HOME) instead of a P0RT4L folder in the home folder; an old one moves over by itself
 
 ## 2.9
 - P0RT4L starts again for everyone who had a plugin installed that has a new name since (2.8 closed right at the start). If 2.8 does not open for you, download 2.9 once from the homepage: it cannot update itself while it does not start.
