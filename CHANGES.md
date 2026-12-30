@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 3.1
 - Release notes / What's new: the text is now almost twice as big, the window a bit larger
 
 ## 3.0
