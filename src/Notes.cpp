@@ -63,10 +63,11 @@ juce::AttributedString notesText (const std::vector<NotesEntry>& entries)
 {
     using namespace colours;
     auto& look = Look::get();
-    auto body = look.sans (15.5f), bodyBold = look.sans (15.5f, 2), code = look.mono (14.0f);
+    const float big = 1.9f;   // users found the notes too small: everything in the notes almost twice as big
+    auto body = look.sans (big * 15.5f), bodyBold = look.sans (big * 15.5f, 2), code = look.mono (big * 14.0f);
     juce::AttributedString as;
     as.setWordWrap (juce::AttributedString::byWord);
-    as.setLineSpacing (3.0f);
+    as.setLineSpacing (big * 3.0f);
 
     bool firstEntry = true;
     for (auto& e : entries)
@@ -76,11 +77,11 @@ juce::AttributedString notesText (const std::vector<NotesEntry>& entries)
         firstEntry = false;
         if (entries.size() > 1 || e.from.isNotEmpty())
         {
-            as.append (e.name, look.mono (21.0f, 2), text);
+            as.append (e.name, look.mono (big * 21.0f, 2), text);
             if (e.from.isNotEmpty())
-                as.append ("   v" + e.from + "  >  v" + e.to, look.mono (15.0f, 1), cyan);
+                as.append ("   v" + e.from + "  >  v" + e.to, look.mono (big * 15.0f, 1), cyan);
             else if (e.to.isNotEmpty())
-                as.append ("   v" + e.to, look.mono (15.0f, 1), cyan);
+                as.append ("   v" + e.to, look.mono (big * 15.0f, 1), cyan);
             as.append ("\n", body, text);
         }
         if (e.notes.empty())
@@ -92,12 +93,12 @@ juce::AttributedString notesText (const std::vector<NotesEntry>& entries)
         {
             auto isNew = e.installed.isNotEmpty() && compareVersions (r.version, e.installed) > 0;
             as.append ("\n", body, text);
-            as.append ("v" + r.version, look.mono (16.0f, 2), cyan);
+            as.append ("v" + r.version, look.mono (big * 16.0f, 2), cyan);
             auto d = niceDate (r.date);
             if (d.isNotEmpty())
-                as.append ("   " + d, look.mono (13.0f), muted);
+                as.append ("   " + d, look.mono (big * 13.0f), muted);
             if (isNew)
-                as.append ("   NEW", look.mono (13.0f, 2), warn);
+                as.append ("   NEW", look.mono (big * 13.0f, 2), warn);
             as.append ("\n", body, text);
 
             auto lines = juce::StringArray::fromLines (r.notes.trim().isEmpty() ? juce::String ("(no notes written for this version)") : r.notes);
@@ -109,7 +110,7 @@ juce::AttributedString notesText (const std::vector<NotesEntry>& entries)
                 if (t.isEmpty())
                 {
                     if (! lastEmpty)
-                        as.append ("\n", look.sans (8.0f), text);
+                        as.append ("\n", look.sans (big * 8.0f), text);
                     lastEmpty = true;
                     continue;
                 }
@@ -189,7 +190,10 @@ namespace
                 subtitle = entries[0].from.isNotEmpty() ? "Updated just now - what is new since your version" : entries[0].name;
             else
                 subtitle = juce::String ((int) entries.size()) + " plugins updated";
-            setSize (720, 640);
+            // bigger for the bigger text, but never larger than the screen
+            auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
+                          ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea : juce::Rectangle<int> (0, 0, 1280, 900);
+            setSize (juce::jmin (960, area.getWidth() - 80), juce::jmin (820, area.getHeight() - 120));
         }
 
         void paint (juce::Graphics& g) override
@@ -198,11 +202,11 @@ namespace
             auto& look = Look::get();
             g.fillAll (panel);
             g.setColour (cyan);
-            g.setFont (look.mono (16.0f, 2).withExtraKerningFactor (0.12f));
-            g.drawText (title, 24, 16, getWidth() - 48, 24, juce::Justification::centredLeft);
+            g.setFont (look.mono (22.0f, 2).withExtraKerningFactor (0.12f));
+            g.drawText (title, 24, 12, getWidth() - 48, 30, juce::Justification::centredLeft);
             g.setColour (muted);
-            g.setFont (look.sans (14.0f));
-            g.drawText (subtitle, 24, 40, getWidth() - 48, 20, juce::Justification::centredLeft);
+            g.setFont (look.sans (18.0f));
+            g.drawText (subtitle, 24, 42, getWidth() - 48, 20, juce::Justification::centredLeft);
             g.setColour (line);
             g.fillRect (0, 70, getWidth(), 1);
             g.fillRect (0, getHeight() - 64, getWidth(), 1);
