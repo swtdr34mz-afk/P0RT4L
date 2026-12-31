@@ -34,6 +34,9 @@ void cleanUpAfterUpdate()
     for (auto& f : app.getParentDirectory().findChildFiles (juce::File::findFilesAndDirectories, false,
                                                              app.getFileName() + ".old*"))
         f.deleteRecursively();
+   #if JUCE_MAC
+    app.getSiblingFile (app.getFileName() + ".new").deleteRecursively();   // (up to 3.2 an update that failed left it there)
+   #endif
 }
 
 // rename with the system's own reason when it does not work (for the banner)
@@ -114,13 +117,8 @@ static juce::File writeSwapScript (const juce::File& fresh, const juce::File& ap
       << "while kill -0 " << pid << " 2>/dev/null; do sleep 0.5; done\n"
       << "rm -rf " << quoted (app.getFullPathName()) << "\n"
       << "mv " << quoted (waiting.getFullPathName()) << " " << quoted (app.getFullPathName()) << "\n"
-     #if JUCE_MAC
-      << "/usr/bin/xattr -dr com.apple.quarantine " << quoted (app.getFullPathName()) << " 2>/dev/null\n"
-      << "/usr/bin/open -n " << quoted (app.getFullPathName()) << " --args \"$@\"\n"
-     #else
       << "chmod +x " << quoted (app.getFullPathName()) << "\n"
       << quoted (app.getFullPathName()) << " \"$@\" &\n"
-     #endif
       << "rm -f \"$0\"\n";
    #endif
     if (! script.replaceWithText (s))
@@ -162,6 +160,10 @@ juce::Result updateSelf (const FileRef& file, const juce::File& work, const juce
         return juce::Result::fail ("P0RT4L may not change the folder it is in (" + app.getParentDirectory().getFullPathName()
                                    + "). Allow it when Windows asks, or move P0RT4L to another folder.");
 
+    if (! mayReplace (app))
+        if (auto r = takeOver (app); r.failed())
+            return juce::Result::fail ("P0RT4L may not replace itself (" + r.getErrorMessage() + "). Try again, or download the new one.");
+
     work.deleteRecursively();
     work.createDirectory();
     struct Cleanup { juce::File f; ~Cleanup() { f.deleteRecursively(); } } cleanup { work };
@@ -185,6 +187,10 @@ juce::Result updateSelf (const FileRef& file, const juce::File& work, const juce
     juce::File old;
     if (! stepAside (app, old, why))
     {
+       #if JUCE_MAC
+        // (no plan B here: the Mac ends a helper script together with the app that started it, so nothing would come back)
+        return juce::Result::fail ("Could not replace the running P0RT4L (" + why + ").");
+       #endif
         // Plan B: swapped right after this P0RT4L has quit
         auto script = writeSwapScript (fresh, app, why);
         if (script == juce::File())
@@ -233,12 +239,18 @@ bool startUpdated (const juce::File& installed, const juce::StringArray& args)
         return cp.start (cmd, 0);
     }
    #if JUCE_MAC
+    // this P0RT4L only quits when the Mac says that the new one has started
     cmd = { "/usr/bin/open", "-n", installed.getFullPathName(), "--args", "--updated" };
+    cmd.addArray (a);
+    for (int i = 0; i < 3; ++i, juce::Thread::sleep (1000))
+        if (runTool (cmd, 30000).wasOk())
+            return true;
+    return false;
    #else
     cmd = { installed.getFullPathName(), "--updated" };
-   #endif
     cmd.addArray (a);
     juce::ChildProcess cp;
     return cp.start (cmd, 0);
+   #endif
 }
 } // namespace p0rt4l
