@@ -154,6 +154,11 @@ juce::Result download (const juce::String& url, const juce::File& to, const Prog
 juce::Result extract (const juce::File& archive, const juce::File& into);
 bool moveOrCopy (const juce::File& from, const juce::File& to);
 bool canWriteIn (const juce::File& dir);
+
+// Mac: an app the .pkg put into Applications belongs to the system, this user may not even rename it. mayReplace: is it
+// ours to replace; takeOver: makes it this user's, once, with the Mac's password window. (elsewhere: always yes)
+bool mayReplace (const juce::File& app);
+juce::Result takeOver (const juce::File& app);
 // Windows: asks once (the admin question) to make the folder writable for this user; elsewhere: false
 bool askForWriteRights (const juce::File& dir);
 

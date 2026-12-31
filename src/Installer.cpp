@@ -591,6 +591,20 @@ bool canWriteIn (const juce::File& dir)
     return true;
 }
 
+bool mayReplace (const juce::File& app)
+{
+   #if JUCE_MAC
+    return ! app.isDirectory() || ::access (app.getFullPathName().toRawUTF8(), W_OK) == 0;   // (renaming a folder needs the right to write in it)
+   #else
+    juce::ignoreUnused (app);
+    return true;
+   #endif
+}
+
+#if ! JUCE_MAC
+juce::Result takeOver (const juce::File&) { return juce::Result::ok(); }
+#endif
+
 #if JUCE_WINDOWS
 // Windows: what P0RT4L may not do itself (write into C:\Program Files) it asks Windows to do with admin rights -
 // P0RT4L starts itself once more "as administrator" (the Windows question) with --elevated-copy / --elevated-delete
@@ -675,6 +689,18 @@ static bool grantFolder (const juce::File& dir)
                 + asLit ("P0RT4L asks once for the plugin folders for all users. After this, installs and updates need no password.")
                 + " with administrator privileges";
     return runTool ({ "/usr/bin/osascript", "-e", script }, 300000).wasOk() && canWriteIn (dir);
+}
+
+juce::Result takeOver (const juce::File& app)
+{
+    auto q = shQuote (app.getFullPathName());
+    auto script = "do shell script " + asLit ("/usr/sbin/chown -R " + juce::String ((int) ::getuid()) + " " + q + " && /bin/chmod -R u+rwX " + q)
+                + " with prompt " + asLit ("P0RT4L asks once so that it can update itself. After this, updates need no password.")
+                + " with administrator privileges";
+    auto r = runTool ({ "/usr/bin/osascript", "-e", script }, 300000);
+    if (r.wasOk() && ! mayReplace (app))
+        return juce::Result::fail ("the Mac did not allow it");
+    return r.wasOk() ? r : juce::Result::fail (r.getErrorMessage().contains ("-128") ? "the password window was cancelled" : r.getErrorMessage());
 }
 
 // Mac: a bundle that was MOVED into a shared folder (Components) kept the rights it had in the download folder, so it

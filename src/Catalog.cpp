@@ -83,7 +83,12 @@ bool Catalog::parse (const juce::String& json, juce::String& error)
     auto hub = root.getProperty ("hub", {});
     hubVersion = hub.getProperty ("version", {}).toString();
     hubPage = hub.getProperty ("page", {}).toString();
-    hubFile = readFiles (hub.getProperty ("files", {}))[thisSystem()];
+    // (the Mac's is called "mac_self": a P0RT4L up to 3.2 that came with the .pkg closed itself while updating and never
+    // came back, so the list must not offer those the file)
+    auto hubFiles = readFiles (hub.getProperty ("files", {}));
+    hubFile = hubFiles[thisSystem()];
+    if (hubFiles.count (thisSystem() + "_self") > 0)
+        hubFile = hubFiles[thisSystem() + "_self"];
 
     plugins.clear();
     auto readList = [this] (const juce::var& list, const juce::String& defaultKind)

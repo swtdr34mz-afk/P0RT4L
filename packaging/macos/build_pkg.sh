@@ -54,6 +54,16 @@ EOF
     if [ "$id" = au ]; then
         printf '#!/bin/sh\nkillall -9 AudioComponentRegistrar 2>/dev/null\nexit 0\n' > "$work/scripts-$id/postinstall"
     fi
+    # the app belongs to whoever is at the Mac: P0RT4L updates itself, and nobody may replace what belongs to the system
+    if [ "$id" = app ]; then
+        cat > "$work/scripts-$id/postinstall" <<EOF
+#!/bin/sh
+u=\$(stat -f %Su /dev/console)
+[ -n "\$u" ] && [ "\$u" != root ] && [ -n "\$2" ] && [ -d "\$2/$name" ] && chown -R "\$u" "\$2/$name"
+rm -rf "\$2/$name.new" "\$2/$name.old"
+exit 0
+EOF
+    fi
     chmod +x "$work/scripts-$id"/*
 
     # not relocatable: the Installer must not "upgrade" a copy of the bundle it finds somewhere else on the disk

@@ -876,7 +876,8 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
     }
     else if (catalog.hubVersion.isNotEmpty() && compareVersions (catalog.hubVersion, P0RT4L_VERSION_STRING) > 0
              && ! fromCache && ! catalog.hubFile.isEmpty() && ! isBusy() && ! selfUpdating && ! options.updated
-             && settings.getValue ("selfUpdateFailed") != catalog.hubVersion)
+             && settings.getValue ("selfUpdateFailed") != catalog.hubVersion
+             && mayReplace (runningApp()))      // (not yet: the Mac wants the password once, so only after a click)
     {
         startSelfUpdate();     // (it shows its own banner)
         return;
@@ -885,6 +886,8 @@ void MainComponent::catalogArrived (const juce::String& json, const juce::String
     {
         bannerColour = colours::cyan;
         bannerText = "P0RT4L " + catalog.hubVersion + " is out (you have " + P0RT4L_VERSION_STRING + ").";
+        if (! mayReplace (runningApp()))
+            bannerText += " Your Mac asks for your password once, after that P0RT4L updates by itself.";
         showUpdateButton();
     }
     resized();

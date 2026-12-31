@@ -156,6 +156,33 @@ jobs:
           fi
           kill $pid; echo "normal start: still running after 30 s"
 
+      - name: P0RT4L updates itself (macOS)
+        # up to 3.2 a P0RT4L from the .pkg closed itself during its own update and never came back. Like a user: installed
+        # with the .pkg it has to end up as the new version, running; belonging to the system it must stay open and ask
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          v="${{ steps.v.outputs.v }}"; app=/Applications/P0RT4L.app; set +e
+          mkdir -p next && cp -R build/P0RT4L_artefacts/Release/P0RT4L.app next/
+          plutil -replace CFBundleShortVersionString -string 99.0 next/P0RT4L.app/Contents/Info.plist && codesign --force --deep -s - next/P0RT4L.app
+          ditto -c -k --sequesterRsrc --keepParent next/P0RT4L.app next.zip
+          echo "{\"format\":1,\"hub\":{\"version\":\"99.0\",\"page\":\"https://swtdr34mz-afk.github.io\",\"files\":{\"mac_self\":{\"name\":\"next.zip\",\"url\":\"$PWD/next.zip\"}}},\"plugins\":[]}" > next.json
+          now() { echo "$(defaults read $app/Contents/Info CFBundleShortVersionString), running: $(pgrep -f $app/Contents/MacOS | wc -l | tr -d ' '), in Applications: $(ls -d $app* | wc -l | tr -d ' ')"; }
+          run() { open -n $app --args --catalog "$PWD/next.json" --home "$PWD/self/home" --data "$PWD/self/$1"; sleep 45; now; screencapture -x "mac-self-$1.png"; }
+          bad() { echo "::error::$1"; for f in ~/Library/Logs/DiagnosticReports/P0RT4L*; do [ -f "$f" ] && head -c 9000 "$f"; done; exit 1; }
+          sudo installer -pkg "P0RT4L-$v-macOS.pkg" -target / || bad "the .pkg does not install"
+          ls -ld $app; run pkg; [ "$(now)" = "99.0, running: 1, in Applications: 1" ] || bad "from the .pkg: P0RT4L did not come back as the new version"
+          pkill -f $app/Contents/MacOS; sleep 3
+          sudo installer -pkg "P0RT4L-$v-macOS.pkg" -target /; sudo chown -R root:wheel $app
+          run system; [ "$(now)" = "$v, running: 1, in Applications: 1" ] || bad "belonging to the system: P0RT4L did not stay open"
+          pkill -f $app/Contents/MacOS; sudo rm -rf $app; exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'macOS'
+        with:
+          name: mac-self-update
+          path: mac-self-*.png
+
       - name: a picture of the window (Linux)
         # the app with a made-up list, so a broken window shows up here (and the picture is under Artifacts)
         if: runner.os == 'Linux'
