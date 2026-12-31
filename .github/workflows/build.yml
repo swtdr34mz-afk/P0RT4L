@@ -166,7 +166,7 @@ jobs:
           mkdir -p next && cp -R build/P0RT4L_artefacts/Release/P0RT4L.app next/
           plutil -replace CFBundleShortVersionString -string 99.0 next/P0RT4L.app/Contents/Info.plist && codesign --force --deep -s - next/P0RT4L.app
           ditto -c -k --sequesterRsrc --keepParent next/P0RT4L.app next.zip
-          echo "{\"format\":1,\"hub\":{\"version\":\"99.0\",\"page\":\"https://swtdr34mz-afk.github.io\",\"files\":{\"mac_self\":{\"name\":\"next.zip\",\"url\":\"$PWD/next.zip\"}}},\"plugins\":[]}" > next.json
+          echo "{\"format\":1,\"hub\":{\"version\":\"99.0\",\"page\":\"https://swtdr34mz-afk.github.io\",\"files\":{\"mac_self\":{\"name\":\"next.zip\",\"url\":\"$PWD/next.zip\"}}},\"plugins\":[{\"id\":\"DEMO\",\"name\":\"DEMO\",\"version\":\"1.0\",\"tags\":[\"VST3\"],\"files\":{}}]}" > next.json; python3 -m json.tool next.json
           now() { echo "$(defaults read $app/Contents/Info CFBundleShortVersionString), running: $(pgrep -f $app/Contents/MacOS | wc -l | tr -d ' '), in Applications: $(ls -d $app* | wc -l | tr -d ' ')"; }
           run() { open -n $app --args --catalog "$PWD/next.json" --home "$PWD/self/home" --data "$PWD/self/$1"; sleep 45; now; screencapture -x "mac-self-$1.png"; }
           bad() { echo "::error::$1"; for f in ~/Library/Logs/DiagnosticReports/P0RT4L*; do [ -f "$f" ] && head -c 9000 "$f"; done; exit 1; }
