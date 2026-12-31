@@ -69,6 +69,9 @@ EOF
     # not relocatable: the Installer must not "upgrade" a copy of the bundle it finds somewhere else on the disk
     pkgbuild --analyze --root "$work/root-$id" "$work/$id.plist" >/dev/null
     plutil -replace 0.BundleIsRelocatable -bool NO "$work/$id.plist"
+    # and it puts its bundle in place whatever is there: with the version check on, an older .pkg over a newer app took the
+    # app away (preinstall) and then installed nothing
+    plutil -replace 0.BundleIsVersionChecked -bool NO "$work/$id.plist"
 
     pkgbuild --quiet --root "$work/root-$id" --component-plist "$work/$id.plist" \
         --identifier "$pid" --version "$version" \
