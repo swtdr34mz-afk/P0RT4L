@@ -137,6 +137,7 @@ private:
     juce::Colour bannerColour;
     Tab tab = Tab::all;
     std::function<void (Tab)> setTab;
+    juce::StringArray stays;             // installed or updated in this tab: listed until the tab changes
 
     juce::Viewport viewport;
     juce::Component listHolder;

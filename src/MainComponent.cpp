@@ -109,11 +109,14 @@ public:
     {
         auto s = status();
         auto canStart = installed.launch.isNotEmpty() && ! busy;
-        removeButton.setVisible (installed.any() && ! busy);
+        // nothing jumps while an update runs or when it is done: a button that can't be used right now turns grey in its place
+        removeButton.setVisible (installed.any());
+        removeButton.setEnabled (! busy);
         mainButton.setEnabled (busy || canUse());
         styleButton (mainButton, busy || s == Status::notAvailable ? "ghost" : "solid");
         // a tool that is installed and up to date: START is the main button; with an update waiting, START under UPDATE
-        startButton.setVisible (canStart && s != Status::upToDate);
+        startButton.setVisible (installed.launch.isNotEmpty() && s != Status::upToDate);
+        startButton.setEnabled (canStart);
         if (busy)
             mainButton.setButtonText ("STOP");
         else if (s == Status::web)
@@ -287,17 +290,16 @@ public:
         r.removeFromLeft (18);
         textArea = r;
 
-        auto many = startButton.isVisible() && removeButton.isVisible();
+        // every button has one place of its own, whatever else is showing: a click that comes a moment late still
+        // hits what it was meant for, never REMOVE. (the size: a tool that can be started may show all four)
+        auto many = installed.launch.isNotEmpty();
         auto h = many ? 28 : 32, gap = many ? 6 : 8;
         mainButton.setBounds (buttons.removeFromTop (36));
-        buttons.removeFromTop (gap);
-        for (auto* b : { &startButton, &removeButton })
-            if (b->isVisible())
-            {
-                b->setBounds (buttons.removeFromTop (h));
-                buttons.removeFromTop (gap);
-            }
-        detailsButton.setBounds (buttons.removeFromTop (h));
+        for (auto* b : { &detailsButton, &removeButton, &startButton })
+        {
+            buttons.removeFromTop (gap);
+            b->setBounds (buttons.removeFromTop (h));
+        }
     }
 
     MainComponent& owner;
@@ -641,6 +643,7 @@ MainComponent::MainComponent (const Options& o, juce::PropertiesFile& s) : optio
         tab = t;
         tabAll.setToggleState (t == Tab::all, juce::dontSendNotification);
         tabInstalled.setToggleState (t == Tab::installed, juce::dontSendNotification);
+        stays.clear();
         tabNotInstalled.setToggleState (t == Tab::notInstalled, juce::dontSendNotification);
         tabUpdates.setToggleState (t == Tab::updates, juce::dontSendNotification);
         layoutRows();
@@ -1167,10 +1170,13 @@ void MainComponent::layoutRows()
         bool show = r->matches (q) && inSection (r->info);
         if (tab == Tab::installed)
             show = show && r->installed.any();
+        // (what was just installed or updated here stays until another tab is opened: rows that vanish one by one would
+        // push the next ones under the mouse, REMOVE included)
+        auto justDone = stays.contains (r->info.id);
         if (tab == Tab::notInstalled)
-            show = show && ! r->installed.any();
+            show = show && (justDone || ! r->installed.any());
         if (tab == Tab::updates)
-            show = show && r->status() == PluginRow::Status::update;
+            show = show && (justDone || r->status() == PluginRow::Status::update);
         r->setVisible (show);
         if (show)
         {
@@ -1201,6 +1207,8 @@ void MainComponent::installPlugin (const juce::String& id)
     if (row == nullptr || row->busy)
         return;
 
+    if ((tab == Tab::updates && row->status() == PluginRow::Status::update) || (tab == Tab::notInstalled && ! row->installed.any()))
+        stays.addIfNotAlreadyThere (id);
     row->stopFlag->store (false);
     auto before = row->installed.any() ? row->installed.version : juce::String();
     row->setBusy (true, "Waiting");
@@ -1318,6 +1326,7 @@ void MainComponent::showPlugin (const juce::String& id)
 void MainComponent::setSection (Section s)
 {
     section = s;
+    stays.clear();
     for (int i = 0; i < 6; ++i)
         sectionButtons()[i]->setToggleState ((int) s == i, juce::dontSendNotification);
     settings.setValue ("section", s == Section::everything ? "all" : s == Section::tools ? "tools" : s == Section::instruments ? "instruments" : s == Section::drums ? "drums" : s == Section::fx ? "fx" : "synths");

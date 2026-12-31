@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- Fixed: the buttons of a plugin jumped while it was updating, and a click on RELEASE NOTES could land on REMOVE. Every button keeps its place now. RELEASE NOTES sits right under UPDATE, REMOVE below it, grey while something is running
+- UPDATES and NOT INSTALLED: what is done stays in the list until you open another tab, so the plugins below don't slide under your mouse, and its RELEASE NOTES are right there
 
 ## 3.1
 - Release notes / What's new: the text is now almost twice as big, the window a bit larger
