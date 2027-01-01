@@ -4,6 +4,8 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+
+## 3.4
 - REMOVE is back in the middle, between the top button and RELEASE NOTES
 
 ## 3.3
