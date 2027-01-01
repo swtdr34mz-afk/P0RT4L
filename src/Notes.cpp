@@ -63,7 +63,7 @@ juce::AttributedString notesText (const std::vector<NotesEntry>& entries)
 {
     using namespace colours;
     auto& look = Look::get();
-    const float big = 1.9f;   // users found the notes too small: everything in the notes almost twice as big
+    const float big = 1.4f;   // the notes a good bit bigger than they were (1.9 was too big)
     auto body = look.sans (big * 15.5f), bodyBold = look.sans (big * 15.5f, 2), code = look.mono (big * 14.0f);
     juce::AttributedString as;
     as.setWordWrap (juce::AttributedString::byWord);
@@ -193,7 +193,7 @@ namespace
             // bigger for the bigger text, but never larger than the screen
             auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
                           ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea : juce::Rectangle<int> (0, 0, 1280, 900);
-            setSize (juce::jmin (960, area.getWidth() - 80), juce::jmin (820, area.getHeight() - 120));
+            setSize (juce::jmin (860, area.getWidth() - 80), juce::jmin (740, area.getHeight() - 120));
         }
 
         void paint (juce::Graphics& g) override
@@ -202,10 +202,10 @@ namespace
             auto& look = Look::get();
             g.fillAll (panel);
             g.setColour (cyan);
-            g.setFont (look.mono (22.0f, 2).withExtraKerningFactor (0.12f));
+            g.setFont (look.mono (19.0f, 2).withExtraKerningFactor (0.12f));
             g.drawText (title, 24, 12, getWidth() - 48, 30, juce::Justification::centredLeft);
             g.setColour (muted);
-            g.setFont (look.sans (18.0f));
+            g.setFont (look.sans (16.0f));
             g.drawText (subtitle, 24, 42, getWidth() - 48, 20, juce::Justification::centredLeft);
             g.setColour (line);
             g.fillRect (0, 70, getWidth(), 1);
