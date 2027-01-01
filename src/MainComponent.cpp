@@ -295,7 +295,7 @@ public:
         auto many = installed.launch.isNotEmpty();
         auto h = many ? 28 : 32, gap = many ? 6 : 8;
         mainButton.setBounds (buttons.removeFromTop (36));
-        for (auto* b : { &detailsButton, &removeButton, &startButton })
+        for (auto* b : { &removeButton, &detailsButton, &startButton })   // REMOVE in the middle, as before
         {
             buttons.removeFromTop (gap);
             b->setBounds (buttons.removeFromTop (h));

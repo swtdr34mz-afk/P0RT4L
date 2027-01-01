@@ -4,6 +4,7 @@ The newest first. Pull requests write their notes under "## Unreleased" and leav
 into main the release is made by itself (auto-release.yml) and the downloads are built into it.
 
 ## Unreleased
+- REMOVE is back in the middle, between the top button and RELEASE NOTES
 
 ## 3.3
 - Fixed on the Mac: P0RT4L installed with the .pkg closed itself at 95 % of its own update and did not come back, at every start. The new installer sets the rights so that it can update itself, and P0RT4L never closes any more before the new one has really started. If you are stuck on 3.2 or older: download the .pkg once more and install it over the old one, nothing else gets lost
